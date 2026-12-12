@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>zeroclass — traceroute (prototype)</title>
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#0B0B0C" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230B0B0C'/%3E%3Ctext x='3' y='24' font-size='20' font-family='monospace' fill='%23C6F24E'%3E%24%3C/text%3E%3Crect x='22' y='8' width='7' height='18' fill='%23C6F24E'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Inter+Tight:wght@400;500&display=swap" rel="stylesheet" />
+
+  <!--
+    prototype: scroll = a request travelling down the stack.
+    one file, no deps. not linked from the landing page.
+    latency numbers are illustrative (~), not measured.
+  -->
+
+  <style>
+    :root {
+      --ink:    #0B0B0C;
+      --ink2:   #111113;
+      --paper:  #F7F5F0;
+      --lime:   #C6F24E;
+      --amber:  #F5A623;
+      --border: #1c1c1f;
+      --muted:  #A9A79F;
+      --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+      --sans: 'Inter Tight', system-ui, sans-serif;
+      --rail: 56px;
+    }
+    *,*::before,*::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--ink); color: var(--paper);
+      font-family: var(--sans); font-size: 17px; line-height: 1.6;
+      overflow-x: hidden;
+    }
+    a { color: inherit; }
+    ::selection { background: var(--lime); color: var(--ink); }
+
+    /* ── top bar ── */
+    .top {
+      position: fixed; inset: 0 0 auto 0; z-index: 20;
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 24px; background: var(--ink);
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono); font-size: 13px;
+    }
+    .top .wm { font-weight: 500; text-decoration: none; }
+    .top .wm b { color: var(--lime); font-weight: 500; }
+    .top .tag { color: var(--muted); }
+
+    /* ── hud: hop + latency, pinned ── */
+    .hud {
+      position: fixed; z-index: 20; right: 24px; top: 72px;
+      font-family: var(--mono); font-size: 13px; line-height: 1.5;
+      border: 1px solid var(--border); background: var(--ink2);
+      padding: 12px 16px; min-width: 190px;
+    }
+    .hud .k { color: var(--muted); }
+    .hud .ms { color: var(--lime); font-size: 28px; font-weight: 600; line-height: 1.1; display: block; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+    .hud .where { color: var(--paper); }
+
+    /* ── rail: progress line + hop dots ── */
+    .rail-line {
+      position: fixed; z-index: 5; top: 0; bottom: 0; left: calc(var(--rail) / 2);
+      width: 1px; background: var(--border);
+    }
+    .rail-fill {
+      position: fixed; z-index: 6; top: 0; bottom: 0; left: calc(var(--rail) / 2);
+      width: 1px; background: var(--lime);
+      transform-origin: top; transform: scaleY(0);
+    }
+
+    main { padding-left: var(--rail); }
+
+    /* ── intro ── */
+    .intro {
+      min-height: 100vh; display: flex; flex-direction: column; justify-content: center;
+      padding: 120px 24px 80px; max-width: 760px;
+    }
+    .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 3px; text-transform: uppercase; color: var(--muted); margin-bottom: 20px; }
+    .cmd { font-family: var(--mono); font-size: clamp(22px, 4.2vw, 40px); font-weight: 500; line-height: 1.25; }
+    .cmd .p { color: var(--lime); }
+    .cur { display: inline-block; width: .55em; height: 1em; background: var(--lime); vertical-align: -0.12em; margin-left: 4px; animation: blink 1.05s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+    .intro .sub { margin-top: 24px; color: var(--muted); max-width: 520px; }
+    .intro .hint { margin-top: 48px; font-family: var(--mono); font-size: 13px; color: var(--muted); }
+    .intro .hint b { color: var(--amber); font-weight: 500; }
+
+    /* ── hops ── */
+    .hop {
+      position: relative; min-height: 88vh;
+      padding: 18vh 24px 10vh; max-width: 760px;
+    }
+    .hop::before { /* dot on the rail */
+      content: ''; position: absolute; top: calc(18vh + 9px);
+      left: calc(var(--rail) / -2 - 5px);
+      width: 11px; height: 11px; background: var(--ink);
+      border: 1px solid var(--muted); z-index: 7;
+    }
+    .hop.on::before { background: var(--lime); border-color: var(--lime); }
+    .hop.deep::before { background: var(--amber); border-color: var(--amber); }
+
+    .tr { /* the traceroute line */
+      font-family: var(--mono); font-size: 15px; color: var(--muted);
+      white-space: pre; min-height: 1.6em;
+    }
+    .tr .n { color: var(--paper); }
+    .tr .ms { color: var(--lime); }
+    .hop h2 {
+      font-family: var(--mono); font-weight: 500;
+      font-size: clamp(28px, 5vw, 48px); line-height: 1.1; letter-spacing: -.5px;
+      margin: 14px 0 16px;
+    }
+    .hop p { color: #E4E2DC; max-width: 560px; }
+    .hop p + p { margin-top: 12px; }
+    .aside { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-top: 18px; }
+
+    /* tool cards, same family as the landing page */
+    .cards { display: grid; gap: 14px; margin-top: 28px; }
+    .tc {
+      display: block; text-decoration: none;
+      border: 1px solid var(--border); background: var(--ink2); padding: 18px 20px;
+      transition: border-color .2s;
+    }
+    a.tc:hover { border-color: var(--lime); }
+    .tc .top-row { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+    .tc .nm { font-family: var(--mono); font-weight: 500; font-size: 17px; }
+    .tc .bd { font-family: var(--mono); font-size: 11px; letter-spacing: 1px; text-transform: uppercase; padding: 3px 8px; border: 1px solid; }
+    .bd.live  { color: var(--lime);  border-color: var(--lime); }
+    .bd.amb   { color: var(--amber); border-color: var(--amber); }
+    .bd.mute  { color: var(--muted); border-color: var(--muted); }
+    .tc .ds { margin-top: 8px; color: var(--muted); font-size: 15px; }
+
+    /* ── the cable: meaningful emptiness ── */
+    .cable { position: relative; height: 260vh; max-width: 760px; padding: 0 24px; }
+    .cable .note {
+      position: absolute; left: 24px;
+      font-family: var(--mono); font-size: 14px; color: var(--muted);
+    }
+    .cable .note.big { font-size: clamp(18px, 3vw, 24px); color: var(--paper); }
+    .cable .note b { color: var(--amber); font-weight: 500; }
+
+    /* ── end ── */
+    .end { padding: 18vh 24px 22vh; max-width: 760px; font-family: var(--mono); }
+    .end .cmd { font-size: clamp(22px, 4vw, 36px); }
+    .end .sum { margin-top: 18px; color: var(--muted); font-size: 15px; }
+    .end .back { display: inline-block; margin-top: 36px; color: var(--lime); text-decoration: none; border-bottom: 1px solid var(--lime); font-size: 15px; }
+
+    /* reveal (js only; content is visible without js) */
+    .js [data-r] { opacity: 0; transform: translateY(14px); transition: opacity .6s, transform .6s; }
+    .js [data-r].up { opacity: 1; transform: none; }
+
+    /* ── mobile ── */
+    @media (max-width: 520px) {
+      :root { --rail: 28px; }
+      @supports (font: -apple-system-body) { html { font: -apple-system-body; } }
+      body { font-size: 1.0625rem; }
+      .top { padding: 12px 16px; font-size: .8125rem; }
+      .top .tag { display: none; }
+      /* hud becomes a bottom bar */
+      .hud {
+        top: auto; bottom: 0; left: 0; right: 0; min-width: 0;
+        display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+        padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+        border-width: 1px 0 0; font-size: .8125rem;
+      }
+      .hud .ms { font-size: 1.5rem; margin: 0; display: inline; }
+      .hud .k.lbl { display: none; }
+      .intro, .hop, .end { padding-left: 16px; padding-right: 16px; }
+      .cable { padding: 0 16px; }
+      .cable .note { left: 16px; right: 16px; font-size: .875rem; }
+      .tr { font-size: .8125rem; white-space: pre-wrap; }
+      .hop p { font-size: 1.0625rem; }
+      .tc .ds { font-size: .9375rem; }
+      .end { padding-bottom: 30vh; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .cur { animation: none; }
+      .js [data-r] { opacity: 1; transform: none; transition: none; }
+      .tc { transition: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="top">
+    <a class="wm" href="../"><b>$</b> zeroclass</a>
+    <span class="tag">prototype · traceroute</span>
+  </header>
+
+  <aside class="hud" aria-live="off">
+    <span class="k">hop <span id="hop">0</span>/7</span>
+    <span class="ms"><span id="ms">0</span>ms</span>
+    <span class="where" id="where">you</span>
+  </aside>
+
+  <div class="rail-line" aria-hidden="true"></div>
+  <div class="rail-fill" id="fill" aria-hidden="true"></div>
+
+  <main>
+
+    <section class="intro">
+      <div class="eyebrow">how zeroclass actually runs</div>
+      <h1 class="cmd"><span class="p">$</span> traceroute zeroclass.net<span class="cur" aria-hidden="true"></span></h1>
+      <p class="sub">every tool here lives somewhere real. scroll down and follow a request from your screen to a closet in israel.</p>
+      <p class="hint">↓ scroll · <b>7 hops</b> · ~64ms · one very long cable</p>
+    </section>
+
+    <section class="hop" data-hop="1" data-ms="0" data-where="you">
+      <div class="tr" data-type=" 1  you · this browser          0 ms"></div>
+      <h2>you.</h2>
+      <p>hi. this is where every request starts. nothing runs here except a little javascript, and it doesn't phone home.</p>
+    </section>
+
+    <section class="hop" data-hop="2" data-ms="4" data-where="cloudflare edge">
+      <div class="tr" data-type=" 2  cloudflare edge             ~4 ms"></div>
+      <h2>cloudflare edge.</h2>
+      <p>the nearest cloudflare datacenter, probably a city or two away. small, scheduled things live up here, close to you and free to run.</p>
+      <div class="cards" data-r>
+        <a class="tc" href="https://flights.zeroclass.net" target="_blank" rel="noopener">
+          <div class="top-row"><span class="nm">flight-watch ↗</span><span class="bd amb">live · invite only</span></div>
+          <div class="ds">watches google flights every hour, pings you when a fare drops. a worker and a tiny database.</div>
+        </a>
+        <div class="tc">
+          <div class="top-row"><span class="nm">this page</span><span class="bd live">live</span></div>
+          <div class="ds">static html on cloudflare pages. no build step. no framework. no regrets.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="hop" data-hop="3" data-ms="8" data-where="cloudflare tunnel">
+      <div class="tr" data-type=" 3  cloudflare tunnel           ~8 ms"></div>
+      <h2>the tunnel.</h2>
+      <p>the homelab dials out to cloudflare, so nothing at home has an open port. requests ride back down that connection.</p>
+      <p class="aside">firewall rules opened: 0.</p>
+    </section>
+
+    <div class="cable" data-ms-from="8" data-ms-to="60" aria-label="undersea cable">
+      <p class="note big" style="top:8%">~3,000 km of undersea cable.</p>
+      <p class="note" style="top:24%">· still cable ·</p>
+      <p class="note" style="top:42%">nothing to see down here. <b>keep scrolling.</b></p>
+      <p class="note" style="top:60%">· still cable ·</p>
+      <p class="note" style="top:76%">the fish don't care about your uptime.</p>
+      <p class="note" style="top:92%">· landfall ·</p>
+    </div>
+
+    <section class="hop" data-hop="4" data-ms="62" data-where="pfsense · israel">
+      <div class="tr" data-type=" 4  pfsense · israel           ~62 ms"></div>
+      <h2>pfsense.</h2>
+      <p>the router. home of the firewall, the vpn rules and, once, the reason everything was down after a power cut.</p>
+      <p class="aside">we don't talk about that rule.</p>
+    </section>
+
+    <section class="hop" data-hop="5" data-ms="63" data-where="proxmox · ms-01">
+      <div class="tr" data-type=" 5  proxmox · ms-01            ~63 ms"></div>
+      <h2>proxmox.</h2>
+      <p>one minisforum box with 96gb of ram, quietly running everything below. storage on truenas and a synology.</p>
+    </section>
+
+    <section class="hop" data-hop="6" data-ms="64" data-where="lxc containers">
+      <div class="tr" data-type=" 6  lxc containers             ~64 ms"></div>
+      <h2>the containers.</h2>
+      <p>each tool gets its own little linux box. express, systemd, done. some never leave the house.</p>
+      <div class="cards" data-r>
+        <div class="tc">
+          <div class="top-row"><span class="nm">weather</span><span class="bd mute">running · lan only</span></div>
+          <div class="ds">a weather dashboard that only answers to the house.</div>
+        </div>
+        <div class="tc">
+          <div class="top-row"><span class="nm">green board</span><span class="bd mute">running · private</span></div>
+          <div class="ds">earth day ideas for a team at work. internal, so you don't get a link.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="hop deep" data-hop="7" data-ms="64" data-where="ollama · the bottom">
+      <div class="tr" data-type=" 7  ollama · local models       ~64 ms  (+ thinking)"></div>
+      <h2>the bottom.</h2>
+      <p>local language models, running on our own metal. no api bill. slower than the cloud and fine with it.</p>
+      <div class="cards" data-r>
+        <div class="tc">
+          <div class="top-row"><span class="nm">srt translator</span><span class="bd mute">soon</span></div>
+          <div class="ds">drop in a subtitle file, get it back in hebrew. translated down here.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="end">
+      <div class="cmd"><span style="color:var(--lime)">$</span> exit</div>
+      <p class="sum">7 hops · ~64ms · 0 open ports · 0 regrets</p>
+      <p class="sum">latency numbers are rough. the cable is real.</p>
+      <a class="back" href="../">back to zeroclass</a>
+    </section>
+
+  </main>
+
+  <script>
+  (function () {
+    var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.documentElement.classList.add('js');
+
+    var hops  = [].slice.call(document.querySelectorAll('.hop'));
+    var fill  = document.getElementById('fill');
+    var elHop = document.getElementById('hop');
+    var elMs  = document.getElementById('ms');
+    var elWh  = document.getElementById('where');
+
+    /* typed traceroute lines: type once when they enter view */
+    function render(el, text) {
+      // colour the hop number + name white, latency lime
+      var m = text.match(/^(\s*\d+\s+)(.*?)(\s+~?\d+ ms.*)$/);
+      if (!m) { el.textContent = text; return; }
+      el.innerHTML = m[1] + '<span class="n">' + m[2] + '</span><span class="ms">' + m[3] + '</span>';
+    }
+    function typeLine(el) {
+      if (el.dataset.done) return;
+      el.dataset.done = '1';
+      var text = el.dataset.type;
+      if (reduce) { render(el, text); return; }
+      var i = 0;
+      (function step() {
+        i += 2;
+        el.textContent = text.slice(0, i);
+        if (i < text.length) setTimeout(step, 16); else render(el, text);
+      })();
+    }
+
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        var t = e.target;
+        if (t.classList.contains('tr')) typeLine(t);
+        else t.classList.add('up');
+        io.unobserve(t);
+      });
+    }, { rootMargin: '0px 0px -15% 0px' });
+    document.querySelectorAll('.tr, [data-r]').forEach(function (el) { io.observe(el); });
+
+    /* failsafe: everything visible after 4s no matter what */
+    setTimeout(function () {
+      document.querySelectorAll('[data-r]').forEach(function (el) { el.classList.add('up'); });
+    }, 4000);
+
+    /* hud + rail: latency interpolates between hop anchors,
+       so it climbs slowly through the cable */
+    function anchors() {
+      return hops.map(function (h) {
+        return { y: h.getBoundingClientRect().top + scrollY + innerHeight * 0.18,
+                 ms: +h.dataset.ms, hop: +h.dataset.hop, where: h.dataset.where, el: h };
+      });
+    }
+    var A = anchors();
+    addEventListener('resize', function () { A = anchors(); tick(); });
+
+    var queued = false;
+    function tick() {
+      queued = false;
+      var y = scrollY + innerHeight * 0.5;
+      var ms = 0, hop = 0, where = 'you';
+      if (y >= A[0].y) {
+        for (var i = 0; i < A.length; i++) {
+          if (y >= A[i].y) { hop = A[i].hop; where = A[i].where; ms = A[i].ms; }
+          if (i < A.length - 1 && y >= A[i].y && y < A[i + 1].y) {
+            var t = (y - A[i].y) / (A[i + 1].y - A[i].y);
+            ms = A[i].ms + (A[i + 1].ms - A[i].ms) * t;
+            if (A[i].hop === 3 && t > 0.05) where = 'undersea cable';
+          }
+        }
+      }
+      A.forEach(function (a) { a.el.classList.toggle('on', y >= a.y); });
+      elHop.textContent = hop;
+      elMs.textContent = Math.round(ms);
+      elWh.textContent = where;
+      var max = document.documentElement.scrollHeight - innerHeight;
+      fill.style.transform = 'scaleY(' + (max > 0 ? scrollY / max : 0).toFixed(4) + ')';
+    }
+    addEventListener('scroll', function () {
+      if (!queued) { queued = true; requestAnimationFrame(tick); }
+    }, { passive: true });
+    addEventListener('load', function () { A = anchors(); tick(); });
+    tick();
+  })();
+  </script>
+</body>
+</html>
