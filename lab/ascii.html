@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>zeroclass — ascii world (prototype)</title>
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#0B0B0C" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230B0B0C'/%3E%3Ctext x='3' y='24' font-size='20' font-family='monospace' fill='%23C6F24E'%3E%24%3C/text%3E%3Crect x='22' y='8' width='7' height='18' fill='%23C6F24E'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Inter+Tight:wght@400;500&display=swap" rel="stylesheet" />
+
+  <!--
+    prototype: the whole site as one world drawn in characters.
+    a tiny 3d point renderer on a 2d canvas → glyph grid. no libraries.
+    scroll flies the camera: around the box → into it → out along the cable → the edge.
+  -->
+
+  <style>
+    :root {
+      --ink: #0B0B0C; --ink2: #111113; --paper: #F7F5F0;
+      --lime: #C6F24E; --amber: #F5A623; --border: #1c1c1f; --muted: #A9A79F;
+      --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+      --sans: 'Inter Tight', system-ui, sans-serif;
+    }
+    *,*::before,*::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--ink); color: var(--paper); font-family: var(--sans); font-size: 17px; line-height: 1.6; overflow-x: hidden; }
+    a { color: inherit; }
+    ::selection { background: var(--lime); color: var(--ink); }
+
+    #world { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; display: block; }
+
+    .bar {
+      position: fixed; inset: 0 0 auto 0; z-index: 10;
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 24px; font-family: var(--mono); font-size: 13px;
+    }
+    .bar a { text-decoration: none; font-weight: 500; background: var(--ink); padding: 2px 6px; }
+    .bar a b { color: var(--lime); font-weight: 500; }
+    .bar span { color: var(--muted); background: var(--ink); padding: 2px 6px; }
+
+    /* labels pinned to things in the world */
+    .lbl {
+      position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none;
+      font-family: var(--mono); font-size: 13px; white-space: nowrap;
+      color: var(--ink); background: var(--lime); padding: 2px 8px;
+      transform: translate(-50%, -100%); opacity: 0; transition: opacity .25s;
+    }
+    .lbl.amb { background: var(--amber); }
+    .lbl.on { opacity: 1; }
+
+    /* story panels scroll over the world */
+    main { position: relative; z-index: 2; }
+    .beat {
+      min-height: 100vh; display: flex; align-items: center;
+      padding: 96px 24px;
+    }
+    .panel {
+      max-width: 440px; background: var(--ink); border: 1px solid var(--border);
+      padding: 22px 24px;
+    }
+    .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 3px; text-transform: uppercase; color: var(--muted); margin-bottom: 12px; }
+    .panel h2 { font-family: var(--mono); font-weight: 500; font-size: clamp(24px, 3.4vw, 34px); line-height: 1.15; margin-bottom: 12px; }
+    .panel p { color: #E4E2DC; }
+    .panel p + p { margin-top: 10px; }
+    .panel .m { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-top: 14px; }
+    .panel a.go { display: inline-block; margin-top: 14px; color: var(--lime); text-decoration: none; border-bottom: 1px solid var(--lime); font-family: var(--mono); font-size: 15px; }
+
+    .hero .panel { background: transparent; border: 0; padding: 0; max-width: 640px; }
+    .wm { font-family: var(--mono); font-weight: 500; font-size: clamp(40px, 8vw, 84px); line-height: 1; letter-spacing: -1px; }
+    .wm .p { color: var(--lime); }
+    .wm .cur { display: inline-block; width: .55em; height: .9em; background: var(--lime); margin-left: 6px; vertical-align: -0.06em; animation: blink 1.05s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+    .tag { font-family: var(--mono); font-size: clamp(16px, 2vw, 20px); margin-top: 16px; }
+    .tag .a { color: var(--amber); }
+    .hero .hint { margin-top: 28px; font-family: var(--mono); font-size: 13px; color: var(--muted); }
+    .hero .wm, .hero .tag, .hero .hint { background: var(--ink); display: inline-block; padding: 2px 6px; }
+
+    .beat.right { justify-content: flex-end; }
+
+    @media (max-width: 520px) {
+      @supports (font: -apple-system-body) { html { font: -apple-system-body; } }
+      body { font-size: 1.0625rem; }
+      .bar { padding: 12px 16px; font-size: .8125rem; }
+      .bar span { display: none; }
+      .beat { align-items: flex-end; padding: 80px 16px 48px; }
+      .beat.right { justify-content: flex-start; }
+      .hero { align-items: flex-end; }
+      .panel { max-width: none; width: 100%; padding: 18px 18px; }
+      .panel h2 { font-size: 1.5rem; }
+      .lbl { font-size: .8125rem; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .wm .cur { animation: none; }
+      .lbl { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="world" aria-hidden="true"></canvas>
+
+  <header class="bar">
+    <a href="../"><b>$</b> zeroclass</a>
+    <span>lab · ascii world</span>
+  </header>
+
+  <div class="lbl" id="l-box">ms-01 · 96gb</div>
+  <div class="lbl" id="l-weather">weather · lan only</div>
+  <div class="lbl" id="l-green">green board · private</div>
+  <div class="lbl amb" id="l-ollama">ollama · srt soon</div>
+  <div class="lbl amb" id="l-edge">cloudflare edge</div>
+  <div class="lbl" id="l-flight">flight-watch ↗</div>
+
+  <main>
+    <section class="beat hero">
+      <div class="panel">
+        <h1 class="wm"><span class="p">$</span> zeroclass<span class="cur" aria-hidden="true"></span></h1><br />
+        <p class="tag">zero noise. <span class="a">all class.</span></p><br />
+        <p class="hint">↓ scroll to go inside</p>
+      </div>
+    </section>
+
+    <section class="beat right">
+      <div class="panel">
+        <div class="eyebrow">01 · the box</div>
+        <h2>this is the whole company.</h2>
+        <p>one minisforum ms-01 with 96gb of ram, sitting in a closet in israel. everything you're about to see runs on it, or near it.</p>
+      </div>
+    </section>
+
+    <section class="beat">
+      <div class="panel">
+        <div class="eyebrow">02 · inside</div>
+        <h2>one little linux box per tool.</h2>
+        <p>proxmox splits the machine into containers. some tools never leave the house. some are just for friends.</p>
+        <p class="m">weather · green board · ollama</p>
+      </div>
+    </section>
+
+    <section class="beat right">
+      <div class="panel">
+        <div class="eyebrow">03 · the cable</div>
+        <h2>the light stuff goes out.</h2>
+        <p>the box dials out to cloudflare through a tunnel. no open ports at home. the cursor you see travelling is a request.</p>
+      </div>
+    </section>
+
+    <section class="beat">
+      <div class="panel">
+        <div class="eyebrow">04 · the edge</div>
+        <h2>small things live out here.</h2>
+        <p>flight-watch runs at the edge, close to you: a worker and a tiny database, checking fares every hour.</p>
+        <a class="go" href="https://flights.zeroclass.net" target="_blank" rel="noopener">flights.zeroclass.net ↗</a>
+        <p class="m">prototype · everything on this page is drawn in characters</p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+  (function () {
+    'use strict';
+    var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var cv = document.getElementById('world');
+    var ctx = cv.getContext('2d', { alpha: false });
+
+    var COLORS = ['#F7F5F0', '#C6F24E', '#F5A623', '#A9A79F', '#6E6C66'];
+    var PAPER = 0, LIME = 1, AMBER = 2, MUTED = 3, DIM = 4;
+    var RAMP = ' .:-=+*#%@';
+    // kinds: 0 shaded surface, 1 emissive, 2 dust, 3 cable, 4 box shell (shaded, dimmed when inside)
+    var P = { x: [], y: [], z: [], nx: [], ny: [], nz: [], c: [], k: [], s: [], u: [] };
+
+    function add(x, y, z, nx, ny, nz, c, k, s, u) {
+      P.x.push(x); P.y.push(y); P.z.push(z); P.nx.push(nx); P.ny.push(ny); P.nz.push(nz);
+      P.c.push(c); P.k.push(k); P.s.push(s); P.u.push(u || 0);
+    }
+
+    /* axis-aligned box sampled on its faces; skip(face, a, b) → true leaves a hole */
+    function box(cx, cy, cz, sx, sy, sz, sp, c, k, skip) {
+      var hx = sx / 2, hy = sy / 2, hz = sz / 2;
+      var faces = [
+        [0, 0, 1, sx, sy], [0, 0, -1, sx, sy], [1, 0, 0, sz, sy],
+        [-1, 0, 0, sz, sy], [0, 1, 0, sx, sz], [0, -1, 0, sx, sz]
+      ];
+      faces.forEach(function (f, fi) {
+        var na = Math.max(2, Math.round(f[3] / sp)), nb = Math.max(2, Math.round(f[4] / sp));
+        for (var i = 0; i <= na; i++) for (var j = 0; j <= nb; j++) {
+          var a = i / na - 0.5, b = j / nb - 0.5, x, y, z;
+          if (skip && skip(fi, a, b)) continue;
+          if (f[2]) { x = a * sx; y = b * sy; z = f[2] * hz; }
+          else if (f[0]) { x = f[0] * hx; y = b * sy; z = a * sz; }
+          else { x = a * sx; y = f[1] * hy; z = b * sz; }
+          add(cx + x, cy + y, cz + z, f[0], f[1], f[2], c, k, sp);
+        }
+      });
+    }
+
+    /* ── the scene ── */
+    var BOX = { x: 0, y: 0, z: 0, hx: 1.1, hy: 0.35, hz: 1.0 };
+    // ms-01: front vents, two ports, top slots
+    box(0, 0, 0, 2.2, 0.7, 2.0, 0.022, PAPER, 4, function (fi, a, b) {
+      if (fi === 0) { // front
+        if (a > 0.18 && a < 0.42 && Math.abs(b) < 0.28 && (Math.round((a + 1) * 60) % 3 === 0)) return true; // vents
+        if (a > -0.42 && a < -0.3 && b > -0.15 && b < 0.1) return true;  // usb
+        if (a > -0.26 && a < -0.14 && b > -0.15 && b < 0.1) return true; // usb
+      }
+      if (fi === 4 && Math.abs(a) < 0.38 && Math.abs(b) < 0.3 && (Math.round((b + 1) * 70) % 4 === 0)) return true; // top slots
+      return false;
+    });
+    // power led
+    for (var i = 0; i < 6; i++) for (var j = 0; j < 4; j++) add(-0.82 + i * 0.012, 0.12 + j * 0.012, 1.002, 0, 0, 1, LIME, 1, 0.012);
+
+    // inside: board + three containers
+    box(0, -0.31, -0.05, 1.9, 0.02, 1.7, 0.06, DIM, 2); // board: a quiet dot grid
+    var CT = [
+      { x: -0.55, c: LIME, id: 'l-weather' },
+      { x: 0.0, c: LIME, id: 'l-green' },
+      { x: 0.55, c: AMBER, id: 'l-ollama' }
+    ];
+    CT.forEach(function (t) { box(t.x, -0.17, -0.2, 0.28, 0.26, 0.28, 0.014, t.c, 0); });
+
+    // cable: bezier from the back of the box up to the edge
+    var C0 = [0, 0.05, -1.0], C1 = [0, 0.05, -4.5], C2 = [0, 4.6, -8.5], C3 = [0, 4.6, -13.6];
+    function bez(t, i) {
+      var m = 1 - t;
+      return m * m * m * C0[i] + 3 * m * m * t * C1[i] + 3 * m * t * t * C2[i] + t * t * t * C3[i];
+    }
+    for (var s = 0; s <= 700; s++) {
+      var t = s / 700, px = bez(t, 0), py = bez(t, 1), pz = bez(t, 2);
+      for (var r = 0; r < 6; r++) {
+        var a = r / 6 * Math.PI * 2, nx = Math.cos(a), ny = Math.sin(a);
+        add(px + nx * 0.05, py + ny * 0.05, pz, nx, ny, 0, MUTED, 3, 0.03, t);
+      }
+    }
+
+    // the edge: a loose sphere of points
+    var EDGE = [0, 4.6, -16.2];
+    var seed = 7; function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+    for (var e = 0; e < 5200; e++) {
+      var th = rnd() * Math.PI * 2, ph = Math.acos(2 * rnd() - 1), rr = 1.6 + (rnd() - 0.5) * 0.12;
+      var ux = Math.sin(ph) * Math.cos(th), uy = Math.cos(ph), uz = Math.sin(ph) * Math.sin(th);
+      add(EDGE[0] + ux * rr, EDGE[1] + uy * rr, EDGE[2] + uz * rr, ux, uy, uz, AMBER, 0, 0.06);
+    }
+    // flight-watch: a small lime cube orbiting the edge
+    var FW = [1.25, 4.1, -14.4];
+    box(FW[0], FW[1], FW[2], 0.32, 0.32, 0.32, 0.016, LIME, 0);
+
+    // dust for depth
+    for (var d = 0; d < 700; d++) add((rnd() - 0.5) * 40, (rnd() - 0.3) * 18, (rnd() - 0.75) * 40, 0, 0, 0, DIM, 2, 0.01);
+
+    var N = P.x.length;
+    var X = new Float32Array(P.x), Y = new Float32Array(P.y), Z = new Float32Array(P.z);
+    var NX = new Float32Array(P.nx), NY = new Float32Array(P.ny), NZ = new Float32Array(P.nz);
+    var CC = new Uint8Array(P.c), KK = new Uint8Array(P.k), SS = new Float32Array(P.s), UU = new Float32Array(P.u);
+    P = null;
+
+    var LABELS = [
+      { el: 'l-box', p: [0, 0.38, 0], from: 0.12, to: 0.34 },
+      { el: 'l-weather', p: [CT[0].x, 0.0, -0.2], from: 0.42, to: 0.62 },
+      { el: 'l-green', p: [CT[1].x, 0.0, -0.2], from: 0.42, to: 0.62 },
+      { el: 'l-ollama', p: [CT[2].x, 0.0, -0.2], from: 0.42, to: 0.62 },
+      { el: 'l-edge', p: [EDGE[0], EDGE[1] + 1.8, EDGE[2]], from: 0.8, to: 1.01 },
+      { el: 'l-flight', p: [FW[0], FW[1] + 0.24, FW[2]], from: 0.84, to: 1.01 }
+    ].map(function (l) { l.node = document.getElementById(l.el); return l; });
+
+    /* ── camera path (scroll progress → position + target) ── */
+    var KEYS = [
+      { p: 0.00, pos: null, tgt: [0, -0.1, 0] },               // orbit, filled each frame
+      { p: 0.27, pos: [1.6, 1.9, 2.6], tgt: [0, -0.05, 0] },
+      { p: 0.50, pos: [0, 0.16, 0.8], tgt: [0, -0.16, -0.3] }, // inside the box
+      { p: 0.74, pos: [0.4, 0.9, -2.6], tgt: [0, 2.4, -9] },   // riding the cable
+      { p: 1.00, pos: [-0.6, 4.4, -11.0], tgt: [0.3, 4.4, -16] }
+    ];
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function ease(t) { return t * t * (3 - 2 * t); }
+    function camAt(p, time) {
+      var oa = reduce ? 0.7 : 0.6 + time * 0.12;
+      var mob = W <= 520;
+      KEYS[0].pos = [Math.sin(oa) * 4.3, 1.8, Math.cos(oa) * 4.3];
+      // keep the box clear of the hero text: right of it on desktop, above it on a phone
+      var sx = Math.cos(oa), sz = -Math.sin(oa);
+      KEYS[0].tgt = mob ? [0, -1.1, 0] : [-sx * 1.5, -0.1, -sz * 1.5];
+      for (var i = 0; i < KEYS.length - 1; i++) {
+        if (p <= KEYS[i + 1].p) {
+          var t = ease((p - KEYS[i].p) / (KEYS[i + 1].p - KEYS[i].p));
+          var A = KEYS[i], B = KEYS[i + 1];
+          return {
+            pos: [lerp(A.pos[0], B.pos[0], t), lerp(A.pos[1], B.pos[1], t), lerp(A.pos[2], B.pos[2], t)],
+            tgt: [lerp(A.tgt[0], B.tgt[0], t), lerp(A.tgt[1], B.tgt[1], t), lerp(A.tgt[2], B.tgt[2], t)]
+          };
+        }
+      }
+      var L = KEYS[KEYS.length - 1];
+      return { pos: L.pos.slice(), tgt: L.tgt.slice() };
+    }
+
+    /* ── glyph grid ── */
+    var W, H, dpr, fs, cw, ch, cols, rows, depth, bright, color, over;
+    function resize() {
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      W = innerWidth; H = innerHeight;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      fs = W <= 520 ? 10 : 12;
+      cw = fs * 0.62; ch = fs * 1.18;
+      cols = Math.ceil(W / cw); rows = Math.ceil(H / ch);
+      var n = cols * rows;
+      depth = new Float32Array(n); bright = new Float32Array(n);
+      color = new Uint8Array(n); over = new Uint8Array(n);
+    }
+    resize();
+    addEventListener('resize', resize);
+
+    var LX = -0.35, LY = 0.85, LZ = 0.4;
+    var ll = Math.hypot(LX, LY, LZ); LX /= ll; LY /= ll; LZ /= ll;
+
+    var pSmooth = 0, start = performance.now();
+    function progress() {
+      var max = document.documentElement.scrollHeight - innerHeight;
+      return max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
+    }
+
+    function frame(now) {
+      var time = reduce ? 0 : (now - start) / 1000;
+      var target = progress();
+      pSmooth = reduce ? target : pSmooth + (target - pSmooth) * 0.09;
+      var cam = camAt(pSmooth, time);
+      var cx = cam.pos[0], cy = cam.pos[1], cz = cam.pos[2];
+
+      // camera basis
+      var fx = cam.tgt[0] - cx, fy = cam.tgt[1] - cy, fz = cam.tgt[2] - cz;
+      var fl = Math.hypot(fx, fy, fz); fx /= fl; fy /= fl; fz /= fl;
+      var rx = fz, ry = 0, rz = -fx; // cross(f, up=(0,1,0)) flipped to screen-right
+      var rl = Math.hypot(rx, ry, rz) || 1; rx /= -rl; ry /= -rl; rz /= -rl;
+      var ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
+
+      var focal = (H / 2) / Math.tan(32 * Math.PI / 180);
+      var hw = W / 2, hh = H / 2;
+      var inside = Math.abs(cx - BOX.x) < BOX.hx && Math.abs(cy - BOX.y) < BOX.hy && Math.abs(cz - BOX.z) < BOX.hz;
+
+      depth.fill(1e9); bright.fill(0); over.fill(0);
+      var NEAR = 0.04, FAR = 30;
+
+      for (var i = 0; i < N; i++) {
+        var dx = X[i] - cx, dy = Y[i] - cy, dz = Z[i] - cz;
+        var z = dx * fx + dy * fy + dz * fz;
+        if (z < NEAR || z > FAR) continue;
+        var sx = hw + (dx * rx + dy * ry + dz * rz) / z * focal;
+        var sy = hh - (dx * ux + dy * uy + dz * uz) / z * focal;
+        if (sx < -40 || sx > W + 40 || sy < -40 || sy > H + 40) continue;
+
+        var k = KK[i], b, c = CC[i], o = 0;
+        if (k === 2) { b = 0.18; }
+        else if (k === 1) { b = 1; o = (time * 1.05 % 1) < 0.5 ? 1 : 0; if (reduce) o = 1; }
+        else {
+          var nx = NX[i], ny = NY[i], nz = NZ[i];
+          var vd = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          var facing = -(nx * dx + ny * dy + nz * dz) / vd;
+          if (facing < 0) {
+            if (k === 4 && inside) facing = -facing; else if (k !== 3) continue; else facing = 0.2;
+          }
+          var lam = nx * LX + ny * LY + nz * LZ; if (lam < 0) lam = 0;
+          b = 0.12 + 0.5 * lam + 0.45 * facing;
+          if (k === 4 && inside) { b *= 0.16; c = DIM; }
+          if (k === 3) {
+            // a lime cursor travelling up the cable
+            var f = ((UU[i] * 3 - time * 0.35) % 1 + 1) % 1;
+            if (!reduce && f > 0.94) { b = 1; c = LIME; o = 1; } else { b = 0.35 + 0.2 * facing; }
+          }
+        }
+        b *= 1 - Math.min(1, Math.max(0, (z - 8) / (FAR - 8))) * 0.7; // fog
+
+        var col = (sx / cw) | 0, row = (sy / ch) | 0;
+        var ps = SS[i] * focal / z;
+        var rcx = Math.min(3, (ps / (cw * 1.6)) | 0), rcy = Math.min(2, (ps / (ch * 1.6)) | 0);
+        for (var oy = -rcy; oy <= rcy; oy++) {
+          var rr2 = row + oy; if (rr2 < 0 || rr2 >= rows) continue;
+          for (var ox = -rcx; ox <= rcx; ox++) {
+            var cc2 = col + ox; if (cc2 < 0 || cc2 >= cols) continue;
+            var idx = rr2 * cols + cc2;
+            if (z < depth[idx]) { depth[idx] = z; bright[idx] = b; color[idx] = c; over[idx] = o; }
+          }
+        }
+      }
+
+      // draw
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#0B0B0C'; ctx.fillRect(0, 0, W, H);
+      ctx.font = '500 ' + fs + 'px "JetBrains Mono", ui-monospace, Menlo, monospace';
+      ctx.textBaseline = 'top';
+      var nR = RAMP.length;
+      for (var cIdx = 0; cIdx < COLORS.length; cIdx++) {
+        ctx.fillStyle = COLORS[cIdx];
+        for (var r2 = 0; r2 < rows; r2++) {
+          var base = r2 * cols, yy = r2 * ch;
+          for (var c2 = 0; c2 < cols; c2++) {
+            var id2 = base + c2;
+            if (depth[id2] === 1e9) continue;
+            var cc = color[id2], bb = bright[id2];
+            if (cc === PAPER && bb < 0.3) cc = MUTED;
+            if (cc !== cIdx) continue;
+            var g = over[id2] ? '█' : RAMP[Math.min(nR - 1, Math.max(1, (bb * nR) | 0))];
+            ctx.fillText(g, c2 * cw, yy);
+          }
+        }
+      }
+
+      // labels
+      for (var li = 0; li < LABELS.length; li++) {
+        var L = LABELS[li], on = pSmooth >= L.from && pSmooth <= L.to;
+        if (on) {
+          var ddx = L.p[0] - cx, ddy = L.p[1] - cy, ddz = L.p[2] - cz;
+          var zz = ddx * fx + ddy * fy + ddz * fz;
+          if (zz < 0.2) on = false;
+          else {
+            var lx = hw + (ddx * rx + ddy * ry + ddz * rz) / zz * focal;
+            var ly = hh - (ddx * ux + ddy * uy + ddz * uz) / zz * focal;
+            if (lx < 30 || lx > W - 30 || ly < 40 || ly > H - 10) on = false;
+            else L.node.style.transform = 'translate(' + lx.toFixed(1) + 'px,' + ly.toFixed(1) + 'px) translate(-50%,-100%)';
+          }
+        }
+        L.node.classList.toggle('on', on);
+      }
+
+      if (!reduce || Math.abs(target - pSmooth) > 0.0005) requestAnimationFrame(frame);
+      else running = false;
+    }
+
+    var running = false;
+    function kick() { if (!running) { running = true; requestAnimationFrame(frame); } }
+    if (reduce) addEventListener('scroll', kick, { passive: true });
+    (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(kick);
+    setTimeout(kick, 1500); // failsafe if fonts never settle
+    window.__ascii = { points: N };
+  })();
+  </script>
+</body>
+</html>
