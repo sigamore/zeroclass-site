@@ -68,6 +68,9 @@
       .beat, .beat.right { align-items: flex-end; justify-content: flex-start; padding: 80px 16px 48px; }
       .beat.center { justify-content: center; }
       .panel { max-width: none; width: 100%; }
+      /* phones: one scene per swipe. the shape lives in the top half, the words in the bottom half */
+      html { scroll-snap-type: y mandatory; }
+      .beat { min-height: 100vh; min-height: 100svh; scroll-snap-align: start; scroll-snap-stop: always; }
       .panel h2 { font-size: 1.5rem; }
       .bar, .panel { text-shadow: 0 0 6px #0B0B0C; } /* one cheap halo: blurred shadows on moving text are costly in safari */
     }
@@ -315,7 +318,7 @@
        reading layout right after moving the text forced safari to re-layout every frame. */
     var PANELS = [].slice.call(document.querySelectorAll('.panel'));
     var BARS = [].slice.call(document.querySelectorAll('.bar a, .bar span'));
-    var PM = [], BM = [], RECTS = new Float32Array(5 * 160), NR = 0;
+    var SECT = [], PM = [], BM = [], RECTS = new Float32Array(5 * 160), NR = 0;
     var rng = document.createRange();
     function measure() {
       PM = PANELS.map(function (el) {
@@ -329,8 +332,11 @@
             lines.push(lr.left, lr.top - r.top, lr.right, lr.bottom - r.top);
           });
         });
-        return { el: el, top: r.top + scrollY, left: r.left, w: r.width, h: r.height, lines: lines };
+        var sec = el.closest('.beat');
+        return { el: el, top: r.top + scrollY, left: r.left, w: r.width, h: r.height, lines: lines,
+                 rest: r.top + scrollY - sec.offsetTop };
       });
+      SECT = [].map.call(document.querySelectorAll('.beat'), function (b) { return b.offsetTop; });
       BM = BARS.filter(function (el) { return el.offsetParent !== null; }).map(function (el) {
         var r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom];
       });
@@ -339,6 +345,16 @@
       NR = 0;
       for (var i = 0; i < PM.length; i++) {
         var m = PM[i], top = m.top - sy, op = 1, shift = 0;
+        if (MOB) {
+          // a scene's words are fully there at rest (and below it); they fade as they
+          // rise toward the shape, so words and dots never share the same spot
+          // at rest top === m.rest; fully visible until it has risen ~10px above that, gone at ~90px
+          var f2 = Math.min(1, Math.max(0, (top - (m.rest - 90)) / 80));
+          op = reduce ? 1 : f2 * f2 * (3 - 2 * f2);
+          var o4 = Math.round(op * 100) / 100;
+          if (m.o !== o4) { m.el.style.opacity = o4; m.o = o4; }
+          continue; // no clearing on phones: words and shapes are kept apart instead
+        }
         if (!reduce) {
           var off = (top + m.h / 2 - H / 2) / H;
           var t = Math.min(1, Math.max(0, (Math.abs(off) - 0.3) / 0.28));
@@ -360,7 +376,7 @@
           RECTS[NR++] = st;
         }
       }
-      for (var j = 0; j < BM.length; j++) {
+      for (var j = 0; j < BM.length && !MOB; j++) {
         RECTS[NR++] = BM[j][0] - 10; RECTS[NR++] = BM[j][1] - 8; RECTS[NR++] = BM[j][2] + 10; RECTS[NR++] = BM[j][3] + 8; RECTS[NR++] = 1;
       }
     }
@@ -414,6 +430,11 @@
       var segT = target * (FORMS.length - 1), baseT = Math.min(FORMS.length - 2, Math.floor(segT)), fr = segT - baseT;
       fr = Math.min(1, Math.max(0, (fr - 0.22) / 0.56)); fr = fr * fr * (3 - 2 * fr);
       var goal = baseT + fr;
+      if (MOB && SECT.length) { // phones: the scene you've landed on, nothing in between
+        var best = 0, bd = 1e9;
+        for (var si = 0; si < SECT.length; si++) { var dd = Math.abs(SECT[si] - sy); if (dd < bd) { bd = dd; best = si; } }
+        goal = Math.min(FORMS.length - 1, best);
+      }
       // the swarm chases that on a soft spring with a speed limit, in real time:
       // slow scrolling feels the same as before, a fast flick still gets a full, unhurried morph
       if (reduce) { sPos = goal; sVel = 0; }
@@ -421,7 +442,8 @@
         var steps = Math.max(1, Math.ceil(dt / 0.008)), h = dt / steps;
         for (var st2 = 0; st2 < steps; st2++) {
           sVel += ((goal - sPos) * 16 - sVel * 8) * h;
-          if (sVel > 1.1) sVel = 1.1; else if (sVel < -1.1) sVel = -1.1;
+          var vmax = MOB ? 1.5 : 1.1;
+          if (sVel > vmax) sVel = vmax; else if (sVel < -vmax) sVel = -vmax;
           sPos += sVel * h;
         }
       }
