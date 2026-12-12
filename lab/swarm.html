@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>zeroclass — swarm (prototype)</title>
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#0B0B0C" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230B0B0C'/%3E%3Ctext x='3' y='24' font-size='20' font-family='monospace' fill='%23C6F24E'%3E%24%3C/text%3E%3Crect x='22' y='8' width='7' height='18' fill='%23C6F24E'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!--
+    prototype: one swarm of lime, amber and paper particles.
+    scroll re-forms it: cloud → the box → the containers → a stream → the edge → the logo.
+    plain canvas, no libraries. brand colours only, no gradients.
+  -->
+
+  <style>
+    :root {
+      --ink: #0B0B0C; --paper: #F7F5F0; --lime: #C6F24E; --amber: #F5A623; --muted: #A9A79F;
+      --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+    }
+    *,*::before,*::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--ink); color: var(--paper); font-family: var(--mono); font-size: 15px; line-height: 1.65; overflow-x: hidden; }
+    a { color: inherit; }
+    ::selection { background: var(--lime); color: var(--ink); }
+
+    #world { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; display: block; }
+
+    .bar {
+      position: fixed; inset: 0 0 auto 0; z-index: 10;
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 24px; font-size: 13px;
+    }
+    .bar a { text-decoration: none; font-weight: 500; }
+    .bar a b { color: var(--lime); font-weight: 500; }
+    .bar span { color: var(--muted); }
+    .bar, .panel { text-shadow: 0 0 14px #0B0B0C, 0 0 5px #0B0B0C, 0 0 2px #0B0B0C; }
+
+    main { position: relative; z-index: 2; }
+    .beat { min-height: 100vh; display: flex; align-items: center; padding: 96px 24px; }
+    .beat.right { justify-content: flex-end; }
+    .beat.center { justify-content: center; text-align: center; align-items: flex-end; padding-bottom: 12vh; }
+    .panel { max-width: 440px; will-change: transform, opacity; }
+    .eyebrow { font-size: 11px; letter-spacing: 3px; text-transform: uppercase; color: var(--muted); margin-bottom: 12px; }
+    .panel h2 { font-weight: 500; font-size: clamp(24px, 3.4vw, 34px); line-height: 1.15; margin-bottom: 12px; }
+    .panel p { color: #E4E2DC; }
+    .panel p + p { margin-top: 10px; }
+    .panel .m { font-size: 13px; color: var(--muted); margin-top: 14px; }
+    .panel a.go { display: inline-block; margin-top: 14px; color: var(--lime); text-decoration: none; border-bottom: 1px solid var(--lime); }
+
+    .hero .panel { max-width: 640px; }
+    .wm { font-weight: 500; font-size: clamp(40px, 8vw, 84px); line-height: 1; letter-spacing: -1px; }
+    .wm .p { color: var(--lime); }
+    .wm .cur { display: inline-block; width: .55em; height: .9em; background: var(--lime); margin-left: 6px; vertical-align: -0.06em; animation: blink 1.05s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+    .tag { font-size: clamp(16px, 2vw, 20px); margin-top: 16px; }
+    .tag .a, .a { color: var(--amber); }
+    .hint { margin-top: 28px; font-size: 13px; color: var(--muted); }
+
+    @media (max-width: 520px) {
+      @supports (font: -apple-system-body) { html { font: -apple-system-body; } }
+      body { font-size: 1rem; font-family: var(--mono); }
+      .bar { padding: 12px 16px; font-size: .8125rem; }
+      .bar span { display: none; }
+      .beat, .beat.right { align-items: flex-end; justify-content: flex-start; padding: 80px 16px 48px; }
+      .beat.center { justify-content: center; }
+      .panel { max-width: none; width: 100%; }
+      .panel h2 { font-size: 1.5rem; }
+    }
+    @media (prefers-reduced-motion: reduce) { .wm .cur { animation: none; } }
+  </style>
+</head>
+<body>
+  <canvas id="world" aria-hidden="true"></canvas>
+
+  <header class="bar">
+    <a href="../"><b>$</b> zeroclass</a>
+    <span>lab · swarm</span>
+  </header>
+
+  <main>
+    <section class="beat hero">
+      <div class="panel">
+        <h1 class="wm"><span class="p">$</span> zeroclass<span class="cur" aria-hidden="true"></span></h1>
+        <p class="tag">zero noise. <span class="a">all class.</span></p>
+        <p class="hint">↓ scroll</p>
+      </div>
+    </section>
+
+    <section class="beat right">
+      <div class="panel">
+        <div class="eyebrow">01 · the box</div>
+        <h2>this is the whole company.</h2>
+        <p>one minisforum ms-01 with 96gb of ram, sitting in a closet in israel. everything here runs on it, or near it.</p>
+      </div>
+    </section>
+
+    <section class="beat">
+      <div class="panel">
+        <div class="eyebrow">02 · inside</div>
+        <h2>one little linux box per tool.</h2>
+        <p>weather and green board never leave the house. ollama, in amber, is where the srt translator will live.</p>
+      </div>
+    </section>
+
+    <section class="beat right">
+      <div class="panel">
+        <div class="eyebrow">03 · the cable</div>
+        <h2>the light stuff goes out.</h2>
+        <p>the box dials out to cloudflare through a tunnel. no open ports at home. every dot in the stream is a request.</p>
+      </div>
+    </section>
+
+    <section class="beat">
+      <div class="panel">
+        <div class="eyebrow">04 · the edge</div>
+        <h2>small things live out here.</h2>
+        <p>flight-watch, the lime one in orbit, runs at the edge close to you, checking fares every hour.</p>
+        <a class="go" href="https://flights.zeroclass.net" target="_blank" rel="noopener">flights.zeroclass.net ↗</a>
+      </div>
+    </section>
+
+    <section class="beat center">
+      <div class="panel">
+        <p>that's it. that's the whole thing.</p>
+        <p class="m">zero noise. <span class="a">all class.</span> · prototype</p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+  (function () {
+    'use strict';
+    var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var cv = document.getElementById('world');
+    var ctx = cv.getContext('2d', { alpha: false });
+    var MOB = innerWidth <= 520;
+    var N = MOB ? 2600 : 4200;
+
+    var COLORS = ['#F7F5F0', '#C6F24E', '#F5A623', '#A9A79F'];
+    var PAPER = 0, LIME = 1, AMBER = 2, MUTED = 3;
+
+    var seed = 11;
+    function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+    function dir(out) { // random unit vector
+      var th = rnd() * 6.2832, z = 2 * rnd() - 1, r = Math.sqrt(1 - z * z);
+      out[0] = r * Math.cos(th); out[1] = z; out[2] = r * Math.sin(th); return out;
+    }
+    function pick(weights) { var x = rnd(), a = 0; for (var i = 0; i < weights.length; i++) { a += weights[i]; if (x < a) return i; } return weights.length - 1; }
+    // random point on the surface of an axis-aligned box, weighted by face area
+    function onBox(sx, sy, sz, out) {
+      var ax = sy * sz, ay = sx * sz, az = sx * sy, f = rnd() * (ax + ay + az) * 2;
+      var u = rnd() - 0.5, v = rnd() - 0.5, s = rnd() < 0.5 ? -0.5 : 0.5;
+      if (f < ax * 2) { out[0] = s * sx; out[1] = u * sy; out[2] = v * sz; }
+      else if (f < (ax + ay) * 2) { out[0] = u * sx; out[1] = s * sy; out[2] = v * sz; }
+      else { out[0] = u * sx; out[1] = v * sy; out[2] = s * sz; }
+      return out;
+    }
+    function nearEdge(p, sx, sy, sz, e) {
+      var n = 0;
+      if (Math.abs(Math.abs(p[0]) - sx / 2) < e) n++;
+      if (Math.abs(Math.abs(p[1]) - sy / 2) < e) n++;
+      if (Math.abs(Math.abs(p[2]) - sz / 2) < e) n++;
+      return n >= 2;
+    }
+
+    /* ── formations: each gives every particle a home and a colour ── */
+    function F() { return { p: new Float32Array(N * 3), c: new Uint8Array(N) }; }
+    var tmp = [0, 0, 0];
+
+    // 0 · cloud
+    var cloud = F();
+    for (var i = 0; i < N; i++) {
+      dir(tmp); var r = 0.6 + Math.pow(rnd(), 0.6) * 1.9;
+      cloud.p[i * 3] = tmp[0] * r * 1.15; cloud.p[i * 3 + 1] = tmp[1] * r * 0.85; cloud.p[i * 3 + 2] = tmp[2] * r;
+      cloud.c[i] = pick([0.45, 0.35, 0.2]);
+    }
+
+    // 1 · the box (ms-01): paper body, lime edges, a lime led
+    var box = F();
+    for (i = 0; i < N; i++) {
+      onBox(2.6, 0.8, 2.3, tmp);
+      if (i < N * 0.025) { tmp[0] = -0.95 + rnd() * 0.12; tmp[1] = 0.12 + rnd() * 0.1; tmp[2] = 1.15; box.c[i] = LIME; }
+      else box.c[i] = nearEdge(tmp, 2.6, 0.8, 2.3, 0.07) ? LIME : (rnd() < 0.08 ? AMBER : PAPER);
+      box.p[i * 3] = tmp[0]; box.p[i * 3 + 1] = tmp[1]; box.p[i * 3 + 2] = tmp[2];
+    }
+
+    // 2 · inside: three containers on a dotted board
+    var inside = F();
+    for (i = 0; i < N; i++) {
+      if (i % 5 === 0) {
+        inside.p[i * 3] = (rnd() - 0.5) * 4.2; inside.p[i * 3 + 1] = -0.62; inside.p[i * 3 + 2] = (rnd() - 0.5) * 2.4;
+        inside.c[i] = MUTED;
+      } else {
+        var kk = i % 3; onBox(0.8, 0.8, 0.8, tmp);
+        inside.p[i * 3] = tmp[0] + (kk - 1) * 1.3; inside.p[i * 3 + 1] = tmp[1] - 0.2; inside.p[i * 3 + 2] = tmp[2];
+        inside.c[i] = kk === 2 ? AMBER : (nearEdge(tmp, 0.8, 0.8, 0.8, 0.06) ? PAPER : LIME);
+      }
+    }
+
+    // 3 · the stream (dynamic): particles flow along a path
+    var stream = F(), U = new Float32Array(N), J = new Float32Array(N * 3);
+    for (i = 0; i < N; i++) {
+      U[i] = rnd(); dir(tmp); var jr = Math.pow(rnd(), 1.5) * 0.28;
+      J[i * 3] = tmp[0] * jr; J[i * 3 + 1] = tmp[1] * jr; J[i * 3 + 2] = tmp[2] * jr;
+      stream.c[i] = pick([0.25, 0.6, 0.15]);
+    }
+    function streamAt(i, time, out) {
+      var u = (U[i] + time * 0.05) % 1, a = u * 6.2832;
+      out[0] = -2.8 + 5.6 * u + J[i * 3];
+      out[1] = -1.5 + 3.0 * u + Math.sin(a * 1.5) * 0.35 + J[i * 3 + 1];
+      out[2] = Math.sin(a) * 0.9 + J[i * 3 + 2];
+    }
+
+    // 4 · the edge (dynamic): an amber sphere with a lime cube in orbit
+    var edge = F(), CB = new Float32Array(N * 3);
+    for (i = 0; i < N; i++) {
+      if (i % 5 === 0) {
+        onBox(0.42, 0.42, 0.42, tmp); CB[i * 3] = tmp[0]; CB[i * 3 + 1] = tmp[1]; CB[i * 3 + 2] = tmp[2];
+        edge.c[i] = LIME;
+      } else {
+        dir(tmp); var er = 1.45 + (rnd() - 0.5) * 0.08;
+        edge.p[i * 3] = tmp[0] * er; edge.p[i * 3 + 1] = tmp[1] * er; edge.p[i * 3 + 2] = tmp[2] * er;
+        edge.c[i] = rnd() < 0.85 ? AMBER : PAPER;
+      }
+    }
+    function edgeAt(i, time, out) {
+      if (i % 5 === 0) {
+        var a = time * 0.45 + 0.6;
+        out[0] = Math.cos(a) * 2.1 + CB[i * 3]; out[1] = 0.45 + Math.sin(a * 0.7) * 0.25 + CB[i * 3 + 1]; out[2] = Math.sin(a) * 2.1 + CB[i * 3 + 2];
+      } else { out[0] = edge.p[i * 3]; out[1] = edge.p[i * 3 + 1]; out[2] = edge.p[i * 3 + 2]; }
+    }
+
+    // 5 · the logo: sampled from "$" + block cursor drawn on a hidden canvas
+    var logo = F();
+    function buildLogo() {
+      var oc = document.createElement('canvas'), w = 360, h = 240; oc.width = w; oc.height = h;
+      var o = oc.getContext('2d');
+      o.fillStyle = '#fff'; o.font = '700 230px "JetBrains Mono", ui-monospace, Menlo, monospace';
+      o.textBaseline = 'middle'; o.fillText('$', 20, 128);
+      o.fillRect(200, 30, 110, 190);
+      var data = o.getImageData(0, 0, w, h).data, pts = [];
+      for (var y = 0; y < h; y += 2) for (var x = 0; x < w; x += 2) if (data[(y * w + x) * 4 + 3] > 128) pts.push(x, y);
+      var n = pts.length / 2;
+      for (var i = 0; i < N; i++) {
+        var j = (rnd() * n) | 0;
+        logo.p[i * 3] = (pts[j * 2] - w / 2) / 62; logo.p[i * 3 + 1] = -(pts[j * 2 + 1] - h / 2) / 62;
+        logo.p[i * 3 + 2] = (rnd() - 0.5) * 0.25;
+        logo.c[i] = pts[j * 2] > 190 ? LIME : (rnd() < 0.12 ? AMBER : LIME);
+      }
+    }
+    buildLogo();
+
+    // per formation: data, spin speed, and where it sits on screen (away from its text)
+    var FORMS = [
+      { f: cloud,  spin: 0.12, tilt: 0.2,  at: null },
+      { f: box,    spin: 0.10, tilt: 0.5,  at: null },
+      { f: inside, spin: 0.05, tilt: 0.45, at: null },
+      { f: stream, spin: 0.00, tilt: 0.15, at: streamAt },
+      { f: edge,   spin: 0.06, tilt: 0.2,  at: edgeAt },
+      { f: logo,   spin: 0.00, tilt: 0,    at: null }
+    ];
+    // screen offsets in world units [x, y]: text left → shape right, and so on. phones: shape above the text.
+    var OFF_D = [[2.5, 0], [-1.9, 0], [1.8, 0], [-1.6, 0], [1.9, 0], [0, 0.55]];
+    var OFF_M = [[0, 1.5], [0, 1.4], [0, 1.4], [0, 1.4], [0, 1.4], [0, 1.6]];
+
+    // every particle gets a scatter direction and a little personality
+    var SC = new Float32Array(N * 3), PH = new Float32Array(N), DL = new Float32Array(N);
+    for (i = 0; i < N; i++) {
+      dir(tmp); var sl = 0.6 + rnd() * 1.6;
+      SC[i * 3] = tmp[0] * sl; SC[i * 3 + 1] = tmp[1] * sl; SC[i * 3 + 2] = tmp[2] * sl;
+      PH[i] = rnd() * 6.2832; DL[i] = rnd();
+    }
+
+    /* ── canvas ── */
+    var W, H, dpr, focal, DOT;
+    function resize() {
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      W = innerWidth; H = innerHeight;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      focal = Math.min(W, H * 1.2) * (MOB ? 0.95 : 0.62);
+      DOT = MOB ? 2.2 : 2.6;
+    }
+    resize(); addEventListener('resize', resize);
+
+    var CAMZ = 7.5;
+    var A = [0, 0, 0], B = [0, 0, 0];
+    function home(fi, i, time, out) {
+      var F = FORMS[fi];
+      if (F.at) F.at(i, time, out);
+      else { out[0] = F.f.p[i * 3]; out[1] = F.f.p[i * 3 + 1]; out[2] = F.f.p[i * 3 + 2]; }
+      if (F.spin) {
+        var a = (reduce ? 0.5 : time * F.spin) + 0.5, c = Math.cos(a), s = Math.sin(a);
+        var x = out[0], z = out[2];
+        out[0] = x * c + z * s; out[2] = -x * s + z * c;
+      }
+      if (F.tilt) { // look from slightly above so flat things read as objects
+        var ct = Math.cos(F.tilt), st = Math.sin(F.tilt), yy = out[1], zz = out[2];
+        out[1] = yy * ct - zz * st; out[2] = yy * st + zz * ct;
+      }
+    }
+
+    /* text floats; particles fade away around it */
+    var PANELS = [].slice.call(document.querySelectorAll('.panel, .bar a, .bar span'));
+    var RECTS = [];
+    function floatText() {
+      RECTS.length = 0;
+      for (var i = 0; i < PANELS.length; i++) {
+        var el = PANELS[i], op = 1;
+        if (el.classList.contains('panel') && !reduce) {
+          var c = el.offsetTop - scrollY + el.offsetHeight / 2, off = (c - H / 2) / H;
+          var t = Math.min(1, Math.max(0, (Math.abs(off) - 0.3) / 0.28));
+          op = 1 - t * t * (3 - 2 * t);
+          el.style.opacity = op.toFixed(3);
+          el.style.transform = 'translate3d(0,' + (-off * H * 0.18).toFixed(1) + 'px,0)';
+        }
+        if (el.offsetParent === null) continue;
+        var r = el.getBoundingClientRect();
+        if (r.bottom < -80 || r.top > H + 80) continue;
+        RECTS.push(r.left - 18, r.top - 14, r.right + 18, r.bottom + 14, Math.min(1, op * 2.5));
+      }
+    }
+    function clearAt(x, y) {
+      var m = 1;
+      for (var k = 0; k < RECTS.length; k += 5) {
+        var dx = x < RECTS[k] ? RECTS[k] - x : (x > RECTS[k + 2] ? x - RECTS[k + 2] : 0);
+        var dy = y < RECTS[k + 1] ? RECTS[k + 1] - y : (y > RECTS[k + 3] ? y - RECTS[k + 3] : 0);
+        var d = Math.sqrt(dx * dx + dy * dy) / 70;
+        if (d < 1) { d = d * d * (3 - 2 * d); var f = 1 - (1 - d) * RECTS[k + 4]; if (f < m) m = f; }
+      }
+      return m;
+    }
+
+    var pSmooth = 0, start = performance.now();
+    var BUCKETS = []; for (var b = 0; b < 12; b++) BUCKETS.push([]);
+    var ALPHA = [0.35, 0.65, 1];
+
+    function frame(now) {
+      var time = reduce ? 0 : (now - start) / 1000;
+      var max = document.documentElement.scrollHeight - innerHeight;
+      var target = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
+      pSmooth = reduce ? target : pSmooth + (target - pSmooth) * 0.08;
+
+      var seg = pSmooth * (FORMS.length - 1);
+      var fa = Math.min(FORMS.length - 2, Math.floor(seg)), raw = seg - fa;
+      // hold each shape near its scene, move in between
+      var tg = Math.min(1, Math.max(0, (raw - 0.22) / 0.56));
+      var OFF = MOB ? OFF_M : OFF_D;
+      var te = tg * tg * (3 - 2 * tg);
+      var ox = OFF[fa][0] + (OFF[fa + 1][0] - OFF[fa][0]) * te;
+      var oy = OFF[fa][1] + (OFF[fa + 1][1] - OFF[fa][1]) * te;
+
+      floatText();
+      for (var b = 0; b < 12; b++) BUCKETS[b].length = 0;
+      var hw = W / 2, hh = H / 2;
+
+      for (var i = 0; i < N; i++) {
+        // stagger: each particle leaves a little earlier or later than its neighbours
+        var ti = Math.min(1, Math.max(0, tg * 1.5 - DL[i] * 0.5));
+        ti = ti * ti * (3 - 2 * ti);
+        home(fa, i, time, A); home(fa + 1, i, time, B);
+        var sc = reduce ? 0 : Math.sin(ti * Math.PI) * 1.1;
+        var wob = reduce ? 0 : 0.045;
+        var x = A[0] + (B[0] - A[0]) * ti + SC[i * 3] * sc + Math.sin(time * 0.9 + PH[i]) * wob + ox;
+        var y = A[1] + (B[1] - A[1]) * ti + SC[i * 3 + 1] * sc + Math.cos(time * 0.7 + PH[i] * 1.3) * wob + oy;
+        var z = A[2] + (B[2] - A[2]) * ti + SC[i * 3 + 2] * sc;
+
+        var zz = CAMZ - z; if (zz < 0.5) continue;
+        var sx = hw + x / zz * focal, sy = hh - y / zz * focal;
+        if (sx < -10 || sx > W + 10 || sy < -10 || sy > H + 10) continue;
+
+        var depth = Math.min(1, Math.max(0, (z + 2.2) / 4.4));     // 0 far … 1 near
+        var a = (0.35 + 0.65 * depth) * clearAt(sx, sy);
+        if (a < 0.12) continue;
+        var col = ti < 0.5 ? FORMS[fa].f.c[i] : FORMS[fa + 1].f.c[i];
+        var ab = a > 0.8 ? 2 : a > 0.5 ? 1 : 0;
+        var sz = DOT * (0.7 + 0.6 * depth) * (CAMZ / zz);
+        BUCKETS[col * 3 + ab].push(sx, sy, sz);
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.globalAlpha = 1; ctx.fillStyle = '#0B0B0C'; ctx.fillRect(0, 0, W, H);
+      for (b = 0; b < 12; b++) {
+        var L = BUCKETS[b]; if (!L.length) continue;
+        ctx.fillStyle = COLORS[(b / 3) | 0]; ctx.globalAlpha = ALPHA[b % 3];
+        for (var q = 0; q < L.length; q += 3) { var s = L[q + 2]; ctx.fillRect(L[q] - s / 2, L[q + 1] - s / 2, s, s); }
+      }
+      ctx.globalAlpha = 1;
+
+      if (!reduce || Math.abs(target - pSmooth) > 0.0005) requestAnimationFrame(frame);
+      else running = false;
+    }
+
+    var running = false;
+    function kick() { if (!running) { running = true; requestAnimationFrame(frame); } }
+    if (reduce) addEventListener('scroll', kick, { passive: true });
+    // rebuild the logo once the brand font is in, then start
+    (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function () { seed = 99; buildLogo(); kick(); });
+    setTimeout(kick, 1500); // failsafe
+  })();
+  </script>
+</body>
+</html>
