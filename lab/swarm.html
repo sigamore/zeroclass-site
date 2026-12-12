@@ -69,6 +69,7 @@
       .beat.center { justify-content: center; }
       .panel { max-width: none; width: 100%; }
       .panel h2 { font-size: 1.5rem; }
+      .bar, .panel { text-shadow: 0 0 6px #0B0B0C; } /* one cheap halo: blurred shadows on moving text are costly in safari */
     }
     @media (prefers-reduced-motion: reduce) { .wm .cur { animation: none; } }
   </style>
@@ -138,7 +139,7 @@
     var cv = document.getElementById('world');
     var ctx = cv.getContext('2d', { alpha: false });
     var MOB = innerWidth <= 520;
-    var N = MOB ? 2600 : 4200;
+    var N = MOB ? 1800 : 4200;
 
     var COLORS = ['#F7F5F0', '#C6F24E', '#F5A623', '#A9A79F'];
     var PAPER = 0, LIME = 1, AMBER = 2, MUTED = 3;
@@ -275,16 +276,22 @@
       PH[i] = rnd() * 6.2832; DL[i] = rnd();
     }
 
-    /* ── canvas ── */
-    var W, H, dpr, focal, DOT;
-    function resize() {
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      W = innerWidth; H = innerHeight;
+    /* ── canvas ──
+       iphone notes: safari's toolbar changes innerHeight while you scroll. we ignore
+       those changes (no canvas re-allocation, no jump in scroll progress) and only
+       resize when the width really changes (rotation, window resize on desktop). */
+    var W = 0, H = 0, dpr, focal, DOT;
+    function resize(force) {
+      var w = innerWidth, h = innerHeight;
+      if (!force && w === W && Math.abs(h - H) < 160) return;
+      dpr = Math.min(MOB ? 2 : 2, window.devicePixelRatio || 1);
+      W = w; H = h;
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      cv.style.height = H + 'px';
       focal = Math.min(W, H * 1.2) * (MOB ? 0.95 : 0.62);
-      DOT = MOB ? 2.2 : 2.6;
+      DOT = MOB ? 2.4 : 2.6;
+      measure();
     }
-    resize(); addEventListener('resize', resize);
 
     var CAMZ = 7.5;
     var A = [0, 0, 0], B = [0, 0, 0];
@@ -303,46 +310,93 @@
       }
     }
 
-    /* text floats; particles fade away around it */
-    var PANELS = [].slice.call(document.querySelectorAll('.panel, .bar a, .bar span'));
-    var RECTS = [];
-    function floatText() {
-      RECTS.length = 0;
-      for (var i = 0; i < PANELS.length; i++) {
-        var el = PANELS[i], op = 1;
-        if (el.classList.contains('panel') && !reduce) {
-          var c = el.offsetTop - scrollY + el.offsetHeight / 2, off = (c - H / 2) / H;
+    /* text floats; particles fade away around it.
+       layout is measured once (and on resize), never inside the frame loop:
+       reading layout right after moving the text forced safari to re-layout every frame. */
+    var PANELS = [].slice.call(document.querySelectorAll('.panel'));
+    var BARS = [].slice.call(document.querySelectorAll('.bar a, .bar span'));
+    var PM = [], BM = [], RECTS = new Float32Array(5 * 12), NR = 0;
+    function measure() {
+      PM = PANELS.map(function (el) {
+        el.style.transform = 'none';
+        var r = el.getBoundingClientRect();
+        return { el: el, top: r.top + scrollY, left: r.left, w: r.width, h: r.height };
+      });
+      BM = BARS.filter(function (el) { return el.offsetParent !== null; }).map(function (el) {
+        var r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom];
+      });
+    }
+    function floatText(sy) {
+      NR = 0;
+      for (var i = 0; i < PM.length; i++) {
+        var m = PM[i], top = m.top - sy, op = 1, shift = 0;
+        if (!reduce) {
+          var off = (top + m.h / 2 - H / 2) / H;
           var t = Math.min(1, Math.max(0, (Math.abs(off) - 0.3) / 0.28));
           op = 1 - t * t * (3 - 2 * t);
-          el.style.opacity = op.toFixed(3);
-          el.style.transform = 'translate3d(0,' + (-off * H * 0.18).toFixed(1) + 'px,0)';
+          shift = -off * H * 0.18;
+          // only touch the dom when something visibly changes
+          var o3 = Math.round(op * 100) / 100, s1 = Math.round(shift);
+          if (m.o !== o3) { m.el.style.opacity = o3; m.o = o3; }
+          if (m.s !== s1) { m.el.style.transform = 'translate3d(0,' + s1 + 'px,0)'; m.s = s1; }
         }
-        if (el.offsetParent === null) continue;
-        var r = el.getBoundingClientRect();
-        if (r.bottom < -80 || r.top > H + 80) continue;
-        RECTS.push(r.left - 18, r.top - 14, r.right + 18, r.bottom + 14, Math.min(1, op * 2.5));
+        var y0 = top + shift;
+        if (y0 + m.h < -80 || y0 > H + 80) continue;
+        RECTS[NR++] = m.left - 18; RECTS[NR++] = y0 - 14; RECTS[NR++] = m.left + m.w + 18; RECTS[NR++] = y0 + m.h + 14;
+        RECTS[NR++] = Math.min(1, op * 2.5);
+      }
+      for (var j = 0; j < BM.length; j++) {
+        RECTS[NR++] = BM[j][0] - 10; RECTS[NR++] = BM[j][1] - 8; RECTS[NR++] = BM[j][2] + 10; RECTS[NR++] = BM[j][3] + 8; RECTS[NR++] = 1;
       }
     }
     function clearAt(x, y) {
       var m = 1;
-      for (var k = 0; k < RECTS.length; k += 5) {
+      for (var k = 0; k < NR; k += 5) {
         var dx = x < RECTS[k] ? RECTS[k] - x : (x > RECTS[k + 2] ? x - RECTS[k + 2] : 0);
+        if (dx > 70) continue;
         var dy = y < RECTS[k + 1] ? RECTS[k + 1] - y : (y > RECTS[k + 3] ? y - RECTS[k + 3] : 0);
+        if (dy > 70) continue;
         var d = Math.sqrt(dx * dx + dy * dy) / 70;
         if (d < 1) { d = d * d * (3 - 2 * d); var f = 1 - (1 - d) * RECTS[k + 4]; if (f < m) m = f; }
       }
       return m;
     }
 
-    var pSmooth = 0, start = performance.now();
-    var BUCKETS = []; for (var b = 0; b < 12; b++) BUCKETS.push([]);
-    var ALPHA = [0.35, 0.65, 1];
+    /* drawing: 12 solid colours (brand colour pre-mixed with ink at 3 depths) instead of
+       switching transparency 12 times a frame; fixed-size buffers so nothing is
+       allocated per frame (garbage collection pauses = visible hitches on iphone). */
+    function mix(hex, a) {
+      var r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+      var ir = 0x0B, ig = 0x0B, ib = 0x0C;
+      return 'rgb(' + Math.round(ir + (r - ir) * a) + ',' + Math.round(ig + (g - ig) * a) + ',' + Math.round(ib + (b - ib) * a) + ')';
+    }
+    var ALPHA = [0.35, 0.65, 1], FILL = [];
+    for (var cI = 0; cI < COLORS.length; cI++) for (var aI = 0; aI < 3; aI++) FILL.push(mix(COLORS[cI], ALPHA[aI]));
+    var NB = COLORS.length * 3;
+    var BUF = [], CNT = new Int32Array(NB);
+    for (var bI = 0; bI < NB; bI++) BUF.push(new Float32Array(N * 3));
+
+    // optional frame meter: add ?fps=1 to the address
+    var meter = null, fpsN = 0, fpsT = 0, worst = 0;
+    if (/[?&]fps=1/.test(location.search)) {
+      meter = document.createElement('div');
+      meter.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:20;font:500 13px ui-monospace,Menlo,monospace;color:#C6F24E;background:#0B0B0C;padding:4px 8px;border:1px solid #1c1c1f';
+      document.body.appendChild(meter);
+    }
+
+    var pSmooth = 0, start = performance.now(), last = 0;
+    resize(true);
+    addEventListener('resize', function () { resize(false); });
+    addEventListener('orientationchange', function () { setTimeout(function () { resize(true); }, 250); });
 
     function frame(now) {
+      var dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 60; last = now;
       var time = reduce ? 0 : (now - start) / 1000;
-      var max = document.documentElement.scrollHeight - innerHeight;
-      var target = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
-      pSmooth = reduce ? target : pSmooth + (target - pSmooth) * 0.08;
+      var sy = scrollY;
+      var max = document.documentElement.scrollHeight - H;
+      var target = max > 0 ? Math.min(1, Math.max(0, sy / max)) : 0;
+      // time-based easing: same feel at 30, 60 or 120 frames a second
+      pSmooth = reduce ? target : pSmooth + (target - pSmooth) * (1 - Math.exp(-dt * 5.5));
 
       var seg = pSmooth * (FORMS.length - 1);
       var fa = Math.min(FORMS.length - 2, Math.floor(seg)), raw = seg - fa;
@@ -353,53 +407,67 @@
       var ox = OFF[fa][0] + (OFF[fa + 1][0] - OFF[fa][0]) * te;
       var oy = OFF[fa][1] + (OFF[fa + 1][1] - OFF[fa][1]) * te;
 
-      floatText();
-      for (var b = 0; b < 12; b++) BUCKETS[b].length = 0;
+      floatText(sy);
+      CNT.fill(0);
       var hw = W / 2, hh = H / 2;
+      var CA = FORMS[fa].f.c, CB2 = FORMS[fa + 1].f.c;
+      var wob = reduce ? 0 : 0.045, t09 = time * 0.9, t07 = time * 0.7;
 
       for (var i = 0; i < N; i++) {
         // stagger: each particle leaves a little earlier or later than its neighbours
-        var ti = Math.min(1, Math.max(0, tg * 1.5 - DL[i] * 0.5));
+        var ti = tg * 1.5 - DL[i] * 0.5;
+        ti = ti < 0 ? 0 : ti > 1 ? 1 : ti;
         ti = ti * ti * (3 - 2 * ti);
-        home(fa, i, time, A); home(fa + 1, i, time, B);
-        var sc = reduce ? 0 : Math.sin(ti * Math.PI) * 1.1;
-        var wob = reduce ? 0 : 0.045;
-        var x = A[0] + (B[0] - A[0]) * ti + SC[i * 3] * sc + Math.sin(time * 0.9 + PH[i]) * wob + ox;
-        var y = A[1] + (B[1] - A[1]) * ti + SC[i * 3 + 1] * sc + Math.cos(time * 0.7 + PH[i] * 1.3) * wob + oy;
-        var z = A[2] + (B[2] - A[2]) * ti + SC[i * 3 + 2] * sc;
+        var x, y, z;
+        if (ti === 0) { home(fa, i, time, A); x = A[0]; y = A[1]; z = A[2]; }
+        else if (ti === 1) { home(fa + 1, i, time, B); x = B[0]; y = B[1]; z = B[2]; }
+        else {
+          home(fa, i, time, A); home(fa + 1, i, time, B);
+          var sc = reduce ? 0 : Math.sin(ti * Math.PI) * 1.1;
+          x = A[0] + (B[0] - A[0]) * ti + SC[i * 3] * sc;
+          y = A[1] + (B[1] - A[1]) * ti + SC[i * 3 + 1] * sc;
+          z = A[2] + (B[2] - A[2]) * ti + SC[i * 3 + 2] * sc;
+        }
+        if (wob) { x += Math.sin(t09 + PH[i]) * wob; y += Math.cos(t07 + PH[i] * 1.3) * wob; }
+        x += ox; y += oy;
 
         var zz = CAMZ - z; if (zz < 0.5) continue;
-        var sx = hw + x / zz * focal, sy = hh - y / zz * focal;
-        if (sx < -10 || sx > W + 10 || sy < -10 || sy > H + 10) continue;
+        var sx = hw + x / zz * focal, sy2 = hh - y / zz * focal;
+        if (sx < -10 || sx > W + 10 || sy2 < -10 || sy2 > H + 10) continue;
 
-        var depth = Math.min(1, Math.max(0, (z + 2.2) / 4.4));     // 0 far … 1 near
-        var a = (0.35 + 0.65 * depth) * clearAt(sx, sy);
+        var depth = (z + 2.2) / 4.4; depth = depth < 0 ? 0 : depth > 1 ? 1 : depth;   // 0 far … 1 near
+        var a = (0.35 + 0.65 * depth) * clearAt(sx, sy2);
         if (a < 0.12) continue;
-        var col = ti < 0.5 ? FORMS[fa].f.c[i] : FORMS[fa + 1].f.c[i];
-        var ab = a > 0.8 ? 2 : a > 0.5 ? 1 : 0;
-        var sz = DOT * (0.7 + 0.6 * depth) * (CAMZ / zz);
-        BUCKETS[col * 3 + ab].push(sx, sy, sz);
+        var col = ti < 0.5 ? CA[i] : CB2[i];
+        var bk = col * 3 + (a > 0.8 ? 2 : a > 0.5 ? 1 : 0);
+        var L = BUF[bk], n = CNT[bk];
+        L[n] = sx; L[n + 1] = sy2; L[n + 2] = DOT * (0.7 + 0.6 * depth) * (CAMZ / zz);
+        CNT[bk] = n + 3;
       }
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.globalAlpha = 1; ctx.fillStyle = '#0B0B0C'; ctx.fillRect(0, 0, W, H);
-      for (b = 0; b < 12; b++) {
-        var L = BUCKETS[b]; if (!L.length) continue;
-        ctx.fillStyle = COLORS[(b / 3) | 0]; ctx.globalAlpha = ALPHA[b % 3];
-        for (var q = 0; q < L.length; q += 3) { var s = L[q + 2]; ctx.fillRect(L[q] - s / 2, L[q + 1] - s / 2, s, s); }
+      ctx.fillStyle = '#0B0B0C'; ctx.fillRect(0, 0, W, H);
+      for (var b = 0; b < NB; b++) {
+        var cnt = CNT[b]; if (!cnt) continue;
+        var Lb = BUF[b]; ctx.fillStyle = FILL[b];
+        for (var q = 0; q < cnt; q += 3) { var s = Lb[q + 2]; ctx.fillRect(Lb[q] - s / 2, Lb[q + 1] - s / 2, s, s); }
       }
-      ctx.globalAlpha = 1;
+
+      if (meter) {
+        fpsN++; fpsT += dt; if (dt > worst) worst = dt;
+        if (fpsT >= 1) { meter.textContent = Math.round(fpsN / fpsT) + ' fps · worst ' + Math.round(worst * 1000) + 'ms'; fpsN = 0; fpsT = 0; worst = 0; }
+      }
 
       if (!reduce || Math.abs(target - pSmooth) > 0.0005) requestAnimationFrame(frame);
-      else running = false;
+      else { running = false; last = 0; }
     }
 
     var running = false;
     function kick() { if (!running) { running = true; requestAnimationFrame(frame); } }
     if (reduce) addEventListener('scroll', kick, { passive: true });
-    // rebuild the logo once the brand font is in, then start
-    (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function () { seed = 99; buildLogo(); kick(); });
-    setTimeout(kick, 1500); // failsafe
+    // rebuild the logo once the brand font is in, re-measure the text, then start
+    (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function () { seed = 99; buildLogo(); measure(); kick(); });
+    setTimeout(function () { measure(); kick(); }, 1500); // failsafe
   })();
   </script>
 </body>
