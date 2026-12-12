@@ -599,6 +599,39 @@
       /* mobile readability — dim text is solid --muted everywhere now; these two still fade in */
       .hero-desc.up { opacity: 1; }
       .cd { opacity: 1; }
+
+      /* ── mobile type scale ──
+         rem-based so it follows the phone's own text size setting (see the
+         -apple-system-body block below). at the iphone default 1rem = 17px.
+         body copy: regular weight, never light — light 300 is too thin on a phone. */
+      body        { font-size: 1rem; }
+      .hero-desc  { font-size: 1rem;     font-weight: 400; line-height: 1.65; }
+      .cd         { font-size: 1rem;     font-weight: 400; line-height: 1.6; }
+      .at         { font-size: 1rem;     font-weight: 400; line-height: 1.7; }
+      .hero-tag   { font-size: .9375rem; }
+      .hero-wm    { font-size: min(11vw, 54px); }   /* logo: sized by screen width, not text size, so it never wraps */
+      .hero-eye   { font-size: .75rem;   letter-spacing: 1.5px; }
+      .sl         { font-size: .75rem;   letter-spacing: 1.5px; }
+      .ns         { font-size: .75rem; }
+      .sh-l       { font-size: .8125rem; letter-spacing: 2px; }
+      .sh-i       { font-size: .75rem; }
+      .cb         { font-size: .75rem;   letter-spacing: 1.5px; }
+      .cp         { font-size: .8125rem; }
+      .cg         { font-size: .6875rem; letter-spacing: 1.5px; padding: 4px 9px; }
+      .pp-l       { font-size: .75rem;   letter-spacing: 2px; }
+      .pp-i       { font-size: .875rem; }
+      .mi         { font-size: .75rem;   letter-spacing: 2px; }
+      .al         { font-size: .75rem;   letter-spacing: 2px; opacity: 1; }
+      .si         { font-size: .875rem; }
+      .fl         { font-size: .875rem; }
+      .fr         { font-size: .75rem; }
+    }
+
+    /* iphone: take the base size from settings → display & brightness → text size */
+    @media (max-width:520px) {
+      @supports (font: -apple-system-body) {
+        html { font: -apple-system-body; }
+      }
     }
 
     /* reduced motion: no boot, no blink, no marquee, no reveals */
