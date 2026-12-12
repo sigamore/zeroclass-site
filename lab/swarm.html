@@ -451,7 +451,7 @@
         var steps = Math.max(1, Math.ceil(dt / 0.008)), h = dt / steps;
         for (var st2 = 0; st2 < steps; st2++) {
           sVel += ((goal - sPos) * 16 - sVel * 8) * h;
-          var vmax = MOB ? 1.5 : 1.1;
+          var vmax = MOB ? 0.95 : 1.1;
           if (sVel > vmax) sVel = vmax; else if (sVel < -vmax) sVel = -vmax;
           sPos += sVel * h;
         }
@@ -473,7 +473,7 @@
 
       for (var i = 0; i < N; i++) {
         // stagger: each particle leaves a little earlier or later than its neighbours
-        var ti = tg * 1.5 - DL[i] * 0.5;
+        var ti = tg * 1.25 - DL[i] * 0.25;                 // small stagger: the swarm flows as one
         ti = ti < 0 ? 0 : ti > 1 ? 1 : ti;
         ti = ti * ti * (3 - 2 * ti);
         var x, y, z;
@@ -481,10 +481,17 @@
         else if (ti === 1) { home(fa + 1, i, time, B); x = B[0]; y = B[1]; z = B[2]; }
         else {
           home(fa, i, time, A); home(fa + 1, i, time, B);
-          var sc = reduce ? 0 : Math.sin(ti * Math.PI) * 1.1;
+          // a gentle bulge plus a swirl around the middle: you can watch dots travel
+          // from one shape into the next instead of scattering out of sight
+          var arc = reduce ? 0 : Math.sin(ti * Math.PI);
+          var sc = arc * 0.32;
           x = A[0] + (B[0] - A[0]) * ti + SC[i * 3] * sc;
           y = A[1] + (B[1] - A[1]) * ti + SC[i * 3 + 1] * sc;
           z = A[2] + (B[2] - A[2]) * ti + SC[i * 3 + 2] * sc;
+          if (arc) {
+            var sw = arc * 0.7, cs = Math.cos(sw), sn = Math.sin(sw), x0 = x;
+            x = x0 * cs + z * sn; z = -x0 * sn + z * cs;
+          }
         }
         if (wob) { x += Math.sin(t09 + PH[i]) * wob; y += Math.cos(t07 + PH[i] * 1.3) * wob; }
         x += ox; y += oy;
@@ -496,7 +503,7 @@
         var depth = (z + 2.2) / 4.4; depth = depth < 0 ? 0 : depth > 1 ? 1 : depth;   // 0 far … 1 near
         var a = (0.35 + 0.65 * depth) * clearAt(sx, sy2, FEA[i]);
         if (a < 0.12) continue;
-        var col = ti < 0.5 ? CA[i] : CB2[i];
+        var col = ti < 0.2 + 0.6 * DL[i] ? CA[i] : CB2[i];   // each dot changes colour at its own moment
         var bk = col * 3 + (a > 0.8 ? 2 : a > 0.5 ? 1 : 0);
         var L = BUF[bk], n = CNT[bk];
         L[n] = sx; L[n + 1] = sy2; L[n + 2] = DOT * (0.7 + 0.6 * depth) * (CAMZ / zz);
@@ -504,7 +511,12 @@
       }
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // while a morph is under way, only partly wipe the last frame: dots leave short trails,
+      // so the eye follows them from shape to shape. at rest the wipe is total: crisp again.
+      var moving = reduce ? 0 : Math.min(1, Math.abs(sVel) * 1.6);
+      ctx.globalAlpha = 1 - 0.62 * moving;
       ctx.fillStyle = '#0B0B0C'; ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
       for (var b = 0; b < NB; b++) {
         var cnt = CNT[b]; if (!cnt) continue;
         var Lb = BUF[b]; ctx.fillStyle = FILL[b];
