@@ -39,6 +39,14 @@
     .bar a { text-decoration: none; font-weight: 500; }
     .bar a b { color: var(--lime); font-weight: 500; }
     .bar span { color: var(--muted); }
+    .mode { color: var(--muted); display: flex; align-items: center; }
+    .mode::before { content: '[ '; white-space: pre; } .mode::after { content: ' ]'; white-space: pre; }
+    .mode button { font: inherit; background: none; border: 0; color: var(--muted); cursor: pointer; padding: 6px 6px; text-shadow: inherit; }
+    .mode button[aria-pressed="true"] { color: var(--lime); }
+    .mode button:focus-visible { outline: 1px solid var(--lime); }
+    /* new look: every word in mono, one language with the world */
+    body.mono .panel p, body.mono .panel .m { font-family: var(--mono); }
+    body.mono .panel p { font-size: 15px; line-height: 1.65; }
     .bar, .panel, .lbl { text-shadow: 0 0 14px #0B0B0C, 0 0 5px #0B0B0C, 0 0 2px #0B0B0C; }
 
     /* labels pinned to things in the world */
@@ -85,7 +93,7 @@
       @supports (font: -apple-system-body) { html { font: -apple-system-body; } }
       body { font-size: 1.0625rem; }
       .bar { padding: 12px 16px; font-size: .8125rem; }
-      .bar span { display: none; }
+      body.mono .panel p { font-size: 1rem; }
       .beat { align-items: flex-end; padding: 80px 16px 48px; }
       .beat.right { justify-content: flex-start; }
       .hero { align-items: flex-end; }
@@ -105,7 +113,7 @@
 
   <header class="bar">
     <a href="../"><b>$</b> zeroclass</a>
-    <span>lab · ascii world</span>
+    <div class="mode" role="group" aria-label="compare looks"><button type="button" data-m="old">old</button><span class="sep">·</span><button type="button" data-m="new">new</button></div>
   </header>
 
   <div class="lbl" id="l-box">ms-01 · 96gb</div>
@@ -170,7 +178,8 @@
     var COLORS = ['#F7F5F0', '#C6F24E', '#F5A623', '#A9A79F', '#6E6C66'];
     var PAPER = 0, LIME = 1, AMBER = 2, MUTED = 3, DIM = 4;
     var RAMP = ' ..::-=+*#';
-    // kinds: 0 shaded surface, 1 emissive, 2 dust, 3 cable, 4 box shell (shaded, dimmed when inside)
+    // kinds: 0 shaded surface, 1 emissive, 2 dust, 3 cable tube, 4 box shell (shaded, dimmed when inside)
+    // new look only: 5 edge (normal slot holds the edge direction; u>0 = cable centreline), 6 near dust
     var P = { x: [], y: [], z: [], nx: [], ny: [], nz: [], c: [], k: [], s: [], u: [] };
 
     function add(x, y, z, nx, ny, nz, c, k, s, u) {
@@ -198,6 +207,24 @@
       });
     }
 
+    /* a straight line of edge points; direction picks the glyph at render time */
+    function line(ax, ay, az, bx, by, bz, c, u0, u1) {
+      var dx = bx - ax, dy = by - ay, dz = bz - az, L = Math.hypot(dx, dy, dz);
+      var n = Math.max(2, Math.round(L / 0.008));
+      for (var i = 0; i <= n; i++) {
+        var t = i / n;
+        add(ax + dx * t, ay + dy * t, az + dz * t, dx / L, dy / L, dz / L, c, 5, 0.008, u0 === undefined ? 0 : u0 + (u1 - u0) * t);
+      }
+    }
+    function edges(cx, cy, cz, sx, sy, sz, c) {
+      var hx = sx / 2, hy = sy / 2, hz = sz / 2, A = [-1, 1];
+      A.forEach(function (a) { A.forEach(function (b) {
+        line(cx - hx, cy + a * hy, cz + b * hz, cx + hx, cy + a * hy, cz + b * hz, c);
+        line(cx + a * hx, cy - hy, cz + b * hz, cx + a * hx, cy + hy, cz + b * hz, c);
+        line(cx + a * hx, cy + b * hy, cz - hz, cx + a * hx, cy + b * hy, cz + hz, c);
+      }); });
+    }
+
     /* ── the scene ── */
     var BOX = { x: 0, y: 0, z: 0, hx: 1.1, hy: 0.35, hz: 1.0 };
     // ms-01: front vents, two ports, top slots
@@ -212,6 +239,14 @@
     });
     // power led
     for (var i = 0; i < 6; i++) for (var j = 0; j < 4; j++) add(-0.82 + i * 0.012, 0.12 + j * 0.012, 1.002, 0, 0, 1, LIME, 1, 0.012);
+    // new look: outline + front details drawn as lines
+    edges(0, 0, 0, 2.2, 0.7, 2.0, PAPER);
+    for (var v = 0; v < 9; v++) { var vx = 0.4 + v * 0.06; line(vx, -0.19, 1.0, vx, 0.19, 1.0, MUTED); } // vent slats
+    [-0.8, -0.45].forEach(function (px) { // usb ports
+      line(px, -0.1, 1.0, px + 0.24, -0.1, 1.0, MUTED); line(px, 0.07, 1.0, px + 0.24, 0.07, 1.0, MUTED);
+      line(px, -0.1, 1.0, px, 0.07, 1.0, MUTED); line(px + 0.24, -0.1, 1.0, px + 0.24, 0.07, 1.0, MUTED);
+    });
+    for (var tsl = 0; tsl < 8; tsl++) { var tz = -0.5 + tsl * 0.14; line(-0.8, 0.35, tz, 0.8, 0.35, tz, MUTED); } // top slots
 
     // inside: board + three containers
     box(0, -0.31, -0.05, 1.9, 0.02, 1.7, 0.06, DIM, 2); // board: a quiet dot grid
@@ -220,7 +255,7 @@
       { x: 0.0, c: LIME, id: 'l-green' },
       { x: 0.55, c: AMBER, id: 'l-ollama' }
     ];
-    CT.forEach(function (t) { box(t.x, -0.17, -0.2, 0.28, 0.26, 0.28, 0.014, t.c, 0); });
+    CT.forEach(function (t) { box(t.x, -0.17, -0.2, 0.28, 0.26, 0.28, 0.014, t.c, 0); edges(t.x, -0.17, -0.2, 0.28, 0.26, 0.28, t.c); });
 
     // cable: bezier from the back of the box up to the edge
     var C0 = [0, 0.05, -1.0], C1 = [0, 0.05, -4.5], C2 = [0, 4.6, -8.5], C3 = [0, 4.6, -13.6];
@@ -236,6 +271,11 @@
       }
     }
 
+    for (var cs = 0; cs < 260; cs++) {
+      var t0 = cs / 260, t1 = (cs + 1) / 260;
+      line(bez(t0, 0), bez(t0, 1), bez(t0, 2), bez(t1, 0), bez(t1, 1), bez(t1, 2), MUTED, Math.max(1e-4, t0), t1);
+    }
+
     // the edge: a loose sphere of points
     var EDGE = [0, 4.6, -16.2];
     var seed = 7; function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
@@ -247,9 +287,12 @@
     // flight-watch: a small lime cube orbiting the edge
     var FW = [1.25, 4.1, -14.4];
     box(FW[0], FW[1], FW[2], 0.32, 0.32, 0.32, 0.016, LIME, 0);
+    edges(FW[0], FW[1], FW[2], 0.32, 0.32, 0.32, LIME);
 
     // dust for depth
     for (var d = 0; d < 700; d++) add((rnd() - 0.5) * 40, (rnd() - 0.3) * 18, (rnd() - 0.75) * 40, 0, 0, 0, DIM, 2, 0.01);
+    // new look: dust close to the camera path, so things drift past you
+    for (var d2 = 0; d2 < 520; d2++) add((rnd() - 0.5) * 7, -1 + rnd() * 8, -18 + rnd() * 22, 0, 0, 0, DIM, 6, 0.01, rnd());
 
     var N = P.x.length;
     var X = new Float32Array(P.x), Y = new Float32Array(P.y), Z = new Float32Array(P.z);
@@ -319,7 +362,7 @@
     /* text floats: panels drift a little slower than the page and fade at the edges.
        around every piece of text the characters thin out to nothing — no boxes. */
     var PANELS = [].slice.call(document.querySelectorAll('.panel'));
-    var BARS = [].slice.call(document.querySelectorAll('.bar a, .bar span'));
+    var BARS = [].slice.call(document.querySelectorAll('.bar a, .bar .mode'));
     var FE = 64; // feather, px
     function clearRect(r, pad, strength) {
       if (r.bottom < -FE || r.top > H + FE || strength <= 0.02) return;
@@ -361,6 +404,25 @@
       }
     }
 
+    var EDGE_G = ['', '', '─', '/', '│', '\\'];
+    var SHIM = '01$#/\\<>{}*+=';
+
+    /* old · new toggle — default new, remembered on this device, ?mode=old works too */
+    var NEWM = true;
+    try { NEWM = localStorage.getItem('zc-ascii-mode') !== 'old'; } catch (e) {}
+    var qm = /[?&]mode=(old|new)/.exec(location.search); if (qm) NEWM = qm[1] === 'new';
+    var MODE_BTNS = [].slice.call(document.querySelectorAll('.mode button'));
+    function setMode(isNew) {
+      NEWM = isNew;
+      document.body.classList.toggle('mono', NEWM);
+      MODE_BTNS.forEach(function (bt) { bt.setAttribute('aria-pressed', String((bt.dataset.m === 'new') === NEWM)); });
+      try { localStorage.setItem('zc-ascii-mode', NEWM ? 'new' : 'old'); } catch (e) {}
+      if (started) kick();
+    }
+    MODE_BTNS.forEach(function (bt) { bt.addEventListener('click', function () { setMode(bt.dataset.m === 'new'); }); });
+    var started = false;
+    setMode(NEWM);
+
     var LX = -0.35, LY = 0.85, LZ = 0.4;
     var ll = Math.hypot(LX, LY, LZ); LX /= ll; LY /= ll; LZ /= ll;
 
@@ -392,16 +454,45 @@
       var NEAR = 0.04, FAR = 30;
 
       for (var i = 0; i < N; i++) {
-        var dx = X[i] - cx, dy = Y[i] - cy, dz = Z[i] - cz;
+        var k = KK[i];
+        if (NEWM) { if (k === 3) continue; }            // new: the tube becomes a drawn line
+        else if (k === 5 || k === 6) continue;          // old: no outlines, no near dust
+
+        var X0 = X[i], Y0 = Y[i], Z0 = Z[i];
+        if (NEWM && !reduce && (k === 6 || (k === 2 && SS[i] < 0.02))) {
+          // dust drifts upward and sways, even when you're not scrolling
+          var span = k === 6 ? 8 : 18, low = k === 6 ? -1 : -5.4;
+          Y0 = ((Y0 - low + time * (k === 6 ? 0.07 : 0.12)) % span + span) % span + low;
+          X0 += Math.sin(time * 0.25 + i * 1.7) * 0.18;
+        }
+        var dx = X0 - cx, dy = Y0 - cy, dz = Z0 - cz;
         var z = dx * fx + dy * fy + dz * fz;
         if (z < NEAR || z > FAR) continue;
         var sx = hw + (dx * rx + dy * ry + dz * rz) / z * focal;
         var sy = hh - (dx * ux + dy * uy + dz * uz) / z * focal;
         if (sx < -40 || sx > W + 40 || sy < -40 || sy > H + 40) continue;
 
-        var k = KK[i], b, c = CC[i], o = 0;
+        var b, c = CC[i], o = 0, single = false;
         if (k === 2) { b = 0.18; }
+        else if (k === 6) { b = 0.2 + 0.28 * UU[i]; single = true; }
         else if (k === 1) { b = 1; o = (time * 1.05 % 1) < 0.5 ? 1 : 0; if (reduce) o = 1; }
+        else if (k === 5) {
+          // outline: pick the glyph from the edge's direction on screen
+          var ex = dx + NX[i] * 0.05, ey = dy + NY[i] * 0.05, ez = dz + NZ[i] * 0.05;
+          var z2 = ex * fx + ey * fy + ez * fz; if (z2 < NEAR) z2 = z;
+          var sx2 = hw + (ex * rx + ey * ry + ez * rz) / z2 * focal;
+          var sy2 = hh - (ex * ux + ey * uy + ez * uz) / z2 * focal;
+          var ang = Math.atan2(-(sy2 - sy), sx2 - sx) * 57.2958;
+          ang = ((ang % 180) + 180) % 180;
+          o = ang < 22.5 || ang >= 157.5 ? 2 : ang < 67.5 ? 3 : ang < 112.5 ? 4 : 5;
+          b = c === MUTED ? 0.55 : 0.95;
+          if (inside && c === PAPER) { b = 0.3; c = MUTED; }
+          z -= 0.03; single = true;                       // sit on top of the face it belongs to
+          if (UU[i] > 0 && !reduce) {
+            var fq = ((UU[i] * 3 - time * 0.35) % 1 + 1) % 1;
+            if (fq > 0.965) { b = 1; c = LIME; o = 1; }
+          }
+        }
         else {
           var nx = NX[i], ny = NY[i], nz = NZ[i];
           var vd = Math.sqrt(dx * dx + dy * dy + dz * dz);
@@ -417,14 +508,20 @@
             var f = ((UU[i] * 3 - time * 0.35) % 1 + 1) % 1;
             if (!reduce && f > 0.94) { b = 1; c = LIME; o = 1; } else { b = 0.35 + 0.2 * facing; }
           }
+          if (NEWM && (k === 0 || k === 4)) b *= 0.55;   // new: faces go quiet, outlines carry the shape
         }
         b *= 1 - Math.min(1, Math.max(0, (z - 8) / (FAR - 8))) * 0.7; // fog
-        if (z < 1.2 && o === 0) b *= Math.max(0, (z - 0.15) / 1.05);   // things right in front of you thin out
-        if (b < 0.06) continue;
+        if (z < 1.2 && o !== 1) b *= Math.max(0, (z - 0.15) / 1.05);   // things right in front of you thin out
+        var face = NEWM && (k === 0 || k === 4);
+        if (b < 0.06) { if (face) o = 6; else continue; }      // invisible, but still hides what's behind it
+        else if (face) o = 7;
 
         var col = (sx / cw) | 0, row = (sy / ch) | 0;
-        var ps = SS[i] * focal / z;
-        var rcx = Math.min(1, (ps / (cw * 2.4)) | 0), rcy = Math.min(1, (ps / (ch * 2.4)) | 0);
+        var rcx = 0, rcy = 0;
+        if (!single) {
+          var ps = SS[i] * focal / z;
+          rcx = Math.min(1, (ps / (cw * 2.4)) | 0); rcy = Math.min(1, (ps / (ch * 2.4)) | 0);
+        }
         for (var oy = -rcy; oy <= rcy; oy++) {
           var rr2 = row + oy; if (rr2 < 0 || rr2 >= rows) continue;
           for (var ox = -rcx; ox <= rcx; ox++) {
@@ -442,7 +539,7 @@
       ctx.fillStyle = '#0B0B0C'; ctx.fillRect(0, 0, W, H);
       ctx.font = '500 ' + fs + 'px "JetBrains Mono", ui-monospace, Menlo, monospace';
       ctx.textBaseline = 'top';
-      var nR = RAMP.length;
+      var nR = RAMP.length, tick = (time * 6) | 0, shimmer = NEWM && !reduce;
       for (var cIdx = 0; cIdx < COLORS.length; cIdx++) {
         ctx.fillStyle = COLORS[cIdx];
         for (var r2 = 0; r2 < rows; r2++) {
@@ -450,11 +547,24 @@
           for (var c2 = 0; c2 < cols; c2++) {
             var id2 = base + c2;
             if (depth[id2] === 1e9) continue;
+            var ov = over[id2];
+            if (ov === 6) continue;
             var cc = color[id2], bb = bright[id2] * mask[id2];
             if (bb < 0.06) continue;
             if (cc === PAPER && bb < 0.3) cc = MUTED;
             if (cc !== cIdx) continue;
-            var g = over[id2] ? '█' : RAMP[Math.min(nR - 1, Math.max(1, (Math.pow(bb, 1.3) * nR) | 0))];
+            var g;
+            if (ov === 1) g = '█';
+            else if (ov >= 2 && ov <= 5) g = EDGE_G[ov];
+            else {
+              var gi = Math.max(1, (Math.pow(bb, 1.3) * nR) | 0);
+              g = RAMP[Math.min(ov === 7 ? 3 : nR - 1, gi)];
+            }
+            if (shimmer && ov !== 1) {
+              // a few characters flicker, like a live terminal
+              var h = Math.imul(id2 ^ Math.imul(tick, 0x9E3779B1), 0x85EBCA6B) >>> 0;
+              if (h < 9000000) g = SHIM[h % SHIM.length];
+            }
             ctx.fillText(g, c2 * cw, yy);
           }
         }
@@ -482,7 +592,7 @@
     }
 
     var running = false;
-    function kick() { if (!running) { running = true; requestAnimationFrame(frame); } }
+    function kick() { started = true; if (!running) { running = true; requestAnimationFrame(frame); } }
     if (reduce) addEventListener('scroll', kick, { passive: true });
     (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(kick);
     setTimeout(kick, 1500); // failsafe if fonts never settle
