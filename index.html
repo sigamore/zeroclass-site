@@ -523,6 +523,11 @@
     }
     .fl .g { color: var(--lime); }
     .fl .a { color: var(--amber); }
+    .fl .fb { color: var(--paper); }
+    .fl .ft::before { content: '— '; }
+    .fl .fb, .nw { white-space: nowrap; }
+    .fr a { color: inherit; text-decoration: none; border-bottom: 1px solid var(--border); }
+    .fr a:hover { color: var(--paper); }
     .fr {
       font-family: var(--mono); font-size: 10px;
       color: var(--muted); letter-spacing: 1px;
@@ -584,8 +589,9 @@
       .sh { padding: 2.5rem 0 1.5rem; }
 
       /* footer */
-      footer { flex-direction: column; align-items: flex-start; gap: .5rem; padding: 1.5rem; }
-      .fl { font-size: 11px; }
+      footer { flex-direction: column; align-items: flex-start; gap: 1.25rem; padding: 2.5rem 1.5rem 3rem; }
+      .fl { display: flex; flex-direction: column; gap: .4rem; }
+      .fl .ft::before { content: none; }
 
       /* RTFM: on touch, show tooltip on tap via focus */
       .rtfm { cursor: pointer; }
@@ -623,8 +629,9 @@
       .mi         { font-size: .75rem;   letter-spacing: 2px; }
       .al         { font-size: .75rem;   letter-spacing: 2px; opacity: 1; }
       .si         { font-size: .875rem; }
-      .fl         { font-size: .875rem; }
-      .fr         { font-size: .75rem; }
+      .fl         { font-size: 1rem; }
+      .fr         { font-size: min(.75rem, 16px); }
+      .hero-stats { flex-wrap: wrap; row-gap: 1rem; }
     }
 
     /* iphone: take the base size from settings → display & brightness → text size */
@@ -756,11 +763,11 @@
         <div>
           <div class="al">// infra</div>
           <ul class="sk">
-            <li class="si">proxmox · lxc containers</li>
-            <li class="si">cloudflare · dns + tunnel</li>
-            <li class="si">cloudflare · pages + workers</li>
-            <li class="si">tailscale · mesh vpn</li>
-            <li class="si">ollama · local llms</li>
+            <li class="si"><span><span class="nw">proxmox ·</span> <span class="nw">lxc containers</span></span></li>
+            <li class="si"><span><span class="nw">cloudflare ·</span> <span class="nw">dns + tunnel</span></span></li>
+            <li class="si"><span><span class="nw">cloudflare ·</span> <span class="nw">pages + workers</span></span></li>
+            <li class="si"><span><span class="nw">tailscale ·</span> <span class="nw">mesh vpn</span></span></li>
+            <li class="si"><span><span class="nw">ollama ·</span> <span class="nw">local llms</span></span></li>
           </ul>
         </div>
       </div>
@@ -768,8 +775,8 @@
   </section>
 
   <footer>
-    <div class="fl"><span class="g">$</span> zeroclass — zero noise. <span class="a">all class.</span></div>
-    <div class="fr" id="fyr"></div>
+    <div class="fl"><span class="fb"><span class="g">$</span> zeroclass</span> <span class="ft"><span class="nw">zero noise.</span> <span class="a nw">all class.</span></span></div>
+    <div class="fr"><span class="nw">© <span id="fyr"></span> ·</span> <span class="nw">built in a proxmox lab ·</span> <a href="https://github.com/sigamore" target="_blank" rel="noopener">gh</a></div>
   </footer>
 
 </div>
